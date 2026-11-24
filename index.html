@@ -481,9 +481,29 @@
         <div class="stat-card"><div class="stat-num" id="statCancelled">0</div><div class="stat-lbl" data-i18n="statCancelled">Cancelled</div></div>
       </div>
       <div class="card">
-        <div class="card-title" style="margin-bottom:10px;" data-i18n="recentTitle">Recent Bookings</div>
-        <div class="form-group"><input class="form-input" type="text" id="adminFilter" data-i18n-ph="filterPh" oninput="setAdminFilter(this.value)"></div>
-        <button class="btn-outline-sm" onclick="loadAdminData()" style="margin-bottom:12px;" data-i18n="btnRefresh">↻ Refresh</button>
+        <div class="adm-head">
+          <div class="card-title" data-i18n="recentTitle">Bookings</div>
+          <button class="btn-outline-sm" onclick="loadAdminData()" data-i18n="btnRefresh">↻ Refresh</button>
+        </div>
+        <div class="adm-tabs" role="tablist">
+          <button class="adm-tab active" data-view="date" onclick="setAdminView('date')" data-i18n="viewDate">By date</button>
+          <button class="adm-tab" data-view="program" onclick="setAdminView('program')" data-i18n="viewProgram">By program</button>
+          <button class="adm-tab" data-view="list" onclick="setAdminView('list')" data-i18n="viewList">Full list</button>
+        </div>
+        <div class="adm-tools">
+          <input class="form-input" type="search" id="adminFilter" data-i18n-ph="filterPh" oninput="setAdminFilter(this.value)">
+          <label class="adm-check"><input type="checkbox" id="adminShowCancelled" onchange="setAdminShowCancelled(this.checked)"> <span data-i18n="showCancelled">Show cancelled</span></label>
+        </div>
+        <div id="adminDateBar" class="adm-datebar">
+          <div class="adm-datenav">
+            <button class="adm-navbtn" onclick="shiftAdminDate(-1)" aria-label="Previous day">‹</button>
+            <input class="form-input adm-dateinput" type="date" id="adminDate" onchange="setAdminDate(this.value)">
+            <button class="adm-navbtn" onclick="shiftAdminDate(1)" aria-label="Next day">›</button>
+            <button class="btn-outline-sm" onclick="setAdminDate(localToday())" data-i18n="btnToday">Today</button>
+          </div>
+          <div class="adm-chips-lbl" data-i18n="upcomingDates">Upcoming dates with bookings</div>
+          <div id="adminDateChips" class="adm-chips"></div>
+        </div>
         <div id="adminRecentList"></div>
       </div>
       <div class="card">

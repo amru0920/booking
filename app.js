@@ -71,7 +71,7 @@ const LANG = {
     schedTitle:'Court schedule', schedSub:'See which slots are free before booking. Tap a free slot to book it.',
     legendFree:'Free', legendTaken:'Booked',
     adminPanel:'Admin Panel', statTotal:'Total', statActive:'Active', statCancelled:'Cancelled',
-    recentTitle:'Recent bookings', btnRefresh:'↻ Refresh',
+    recentTitle:'Bookings', btnRefresh:'↻ Refresh',
     addStudentTitle:'Register student', addStudentSub:'Add a new student email — they\'ll set their own password on first login.',
     lblStudentName:'Full name', phStudentName:'e.g. Ahmad Bin Ali',
     btnAddStudent:'Register student', aEnterName:'Please enter the student\'s name.',
@@ -100,7 +100,13 @@ const LANG = {
     resetFail:'Failed to reset.', recentEmpty:'No bookings yet.',
     thStudent:'Student', thCourse:'Course', thAction:'Action',
     filterPh:'Filter by course, matric or email...',
-    adminCancelConfirm:'Cancel this student\'s booking?'
+    adminCancelConfirm:'Cancel this student\'s booking?',
+    viewDate:'By date', viewProgram:'By program', viewList:'Full list',
+    showCancelled:'Show cancelled', btnToday:'Today',
+    upcomingDates:'Upcoming dates with bookings', noUpcoming:'No upcoming bookings.',
+    noBookingsDate:'No bookings on this date.',
+    bookingsWord:'bookings', activeWord:'active', thBookedAt:'Booked on',
+    days:['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
   },
   ms: {
     appName:'TVET MARA Lumut · Tempahan Court', heroSub:'TVET MARA Lumut — khusus pelajar',
@@ -127,7 +133,7 @@ const LANG = {
     schedTitle:'Jadual court', schedSub:'Tengok slot mana kosong sebelum tempah. Tekan petak kosong untuk terus tempah.',
     legendFree:'Kosong', legendTaken:'Dah ditempah',
     adminPanel:'Panel Admin', statTotal:'Jumlah', statActive:'Aktif', statCancelled:'Dibatal',
-    recentTitle:'Tempahan terkini', btnRefresh:'↻ Muat semula',
+    recentTitle:'Tempahan', btnRefresh:'↻ Muat semula',
     addStudentTitle:'Daftar pelajar', addStudentSub:'Tambah email pelajar baru — mereka akan tetapkan kata laluan sendiri semasa log masuk kali pertama.',
     lblStudentName:'Nama penuh', phStudentName:'cth: Ahmad Bin Ali',
     btnAddStudent:'Daftar pelajar', aEnterName:'Sila masukkan nama pelajar.',
@@ -156,7 +162,13 @@ const LANG = {
     resetFail:'Gagal reset.', recentEmpty:'Tiada tempahan lagi.',
     thStudent:'Pelajar', thCourse:'Kursus', thAction:'Tindakan',
     filterPh:'Tapis ikut kursus, matrik atau email...',
-    adminCancelConfirm:'Batalkan tempahan pelajar ini?'
+    adminCancelConfirm:'Batalkan tempahan pelajar ini?',
+    viewDate:'Ikut tarikh', viewProgram:'Ikut program', viewList:'Senarai penuh',
+    showCancelled:'Tunjuk yang dibatal', btnToday:'Hari ini',
+    upcomingDates:'Tarikh akan datang yang ada tempahan', noUpcoming:'Tiada tempahan akan datang.',
+    noBookingsDate:'Tiada tempahan pada tarikh ini.',
+    bookingsWord:'tempahan', activeWord:'aktif', thBookedAt:'Ditempah pada',
+    days:['Ahd','Isn','Sel','Rab','Kha','Jum','Sab']
   }
 };
 function t(key) { return (LANG[lang] && LANG[lang][key]) || key; }
@@ -184,6 +196,7 @@ function applyLang() {
       document.getElementById('scheduleCard').style.display !== 'none') loadSchedule();
   if (currentStudentTab === 'history' && document.getElementById('historyCard') &&
       document.getElementById('historyCard').style.display !== 'none') renderStudentHistory();
+  if (isAdmin) renderAdminRecent();
 }
 
 /* ───────── [STATE] ───────── */
@@ -658,40 +671,198 @@ function updateAdminStats() {
 }
 function setAdminFilter(v){ adminFilter=(v||'').trim().toLowerCase(); renderAdminRecent(); }
 
-function renderAdminRecent() {
-  const el=document.getElementById('adminRecentList'); if(!el) return;
+/* State paparan admin */
+let adminView = 'date';            // 'date' | 'program' | 'list'
+let adminDate = null;              // YYYY-MM-DD yang dipilih (paparan ikut tarikh)
+let adminShowCancelled = false;
+const adminOpenPrograms = new Set();
 
-  let list = adminBookings.map(b => {
-    const ps = parseStudent(b.students?.email);
-    return { ...b, _email: b.students?.email || '', _matric: ps.matric, _course: ps.course };
-  });
+/* Tarikh tempatan (bukan UTC) — elak "semalam" sebelum 8 pagi waktu Malaysia */
+function localToday() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+function addDays(dateStr, n) {
+  const d = new Date(dateStr + 'T00:00:00'); d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+function fmtDate(dateStr, withYear) {
+  if (!dateStr) return '';
+  const d = new Date(dateStr + 'T00:00:00');
+  const dd = String(d.getDate()).padStart(2,'0'), mm = String(d.getMonth()+1).padStart(2,'0');
+  return `${t('days')[d.getDay()]}, ${dd}/${mm}${withYear ? '/' + d.getFullYear() : ''}`;
+}
+function fmtDateTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+}
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+/* Susunan slot ikut masa mula: Petang → Malam 1 (8pm) → Malam (9pm) → Malam 2 (9:30pm) */
+const SLOT_ORDER = { 1: 1, 2: 2, 4: 3, 3: 4 };
 
+/* Normalise data booking — guna data dari DB, fallback parse dari email/label kalau backend lama */
+function normAdminBooking(b) {
+  const ps = parseStudent(b.students?.email);
+  const ms = b.slots?.label_ms || '';
+  const slotId = b.slot_id ?? (/Sesi 1/i.test(ms) ? 2 : /Sesi 2/i.test(ms) ? 3 : /Petang/i.test(ms) ? 1 : 4);
+  const courtId = b.court_id ?? parseInt((b.courts?.name || '').replace(/\D/g, ''), 10);
+  return {
+    ...b,
+    _email: b.students?.email || '',
+    _name: b.students?.nama || '',
+    _matric: b.students?.matric || ps.matric,
+    _course: (b.students?.kursus || ps.course || '—').toUpperCase(),
+    _slotId: slotId,
+    _courtId: courtId
+  };
+}
+
+function getAdminList() {
+  let list = adminBookings.map(normAdminBooking);
+  if (!adminShowCancelled) list = list.filter(b => b.status === 'active');
   if (adminFilter) {
     list = list.filter(b =>
-      b._email.toLowerCase().includes(adminFilter) ||
-      b._course.toLowerCase().includes(adminFilter) ||
-      b._matric.toLowerCase().includes(adminFilter) ||
-      sportLabel(b.sport).toLowerCase().includes(adminFilter)
-    );
+      [b._email, b._name, b._course, b._matric, sportLabel(b.sport), b.courts?.name || '']
+        .some(v => v.toLowerCase().includes(adminFilter)));
+  }
+  return list;
+}
+
+function setAdminView(v) {
+  adminView = v;
+  document.querySelectorAll('.adm-tab').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+  renderAdminRecent();
+}
+function setAdminDate(d) { if (d) { adminDate = d; renderAdminRecent(); } }
+function shiftAdminDate(n) { setAdminDate(addDays(adminDate || localToday(), n)); }
+function setAdminShowCancelled(v) { adminShowCancelled = !!v; renderAdminRecent(); }
+function toggleAdminProgram(key, open) { open ? adminOpenPrograms.add(key) : adminOpenPrograms.delete(key); }
+
+function statusBadge(b) {
+  return `<span class="badge badge-${b.status==='active'?'active':'cancelled'}">${b.status==='active'?t('active'):t('cancelled')}</span>`;
+}
+function cancelBtn(b) {
+  return b.status==='active' ? `<button class="btn-danger-sm" onclick="adminCancelBooking('${b.id}')">${t('btnCancel')}</button>` : '';
+}
+
+function renderAdminRecent() {
+  const el = document.getElementById('adminRecentList'); if (!el) return;
+  if (!adminDate) adminDate = localToday();
+  const bar = document.getElementById('adminDateBar');
+  if (bar) bar.style.display = adminView === 'date' ? 'block' : 'none';
+  const list = getAdminList();
+  if (adminView === 'date') renderAdminByDate(el, list);
+  else if (adminView === 'program') renderAdminByProgram(el, list);
+  else renderAdminFullList(el, list);
+}
+
+/* ── Paparan 1: Ikut tarikh — grid slot × court untuk satu hari ── */
+function renderAdminByDate(el, list) {
+  const dateInput = document.getElementById('adminDate');
+  if (dateInput) dateInput.value = adminDate;
+
+  // Chip tarikh akan datang yang ada tempahan aktif
+  const today = localToday();
+  const counts = {};
+  list.filter(b => b.booking_date >= today && b.status === 'active')
+      .forEach(b => { counts[b.booking_date] = (counts[b.booking_date] || 0) + 1; });
+  const dates = Object.keys(counts).sort().slice(0, 21);
+  const chips = document.getElementById('adminDateChips');
+  if (chips) chips.innerHTML = dates.length
+    ? dates.map(d => `<button class="adm-chip ${d===adminDate?'active':''}" onclick="setAdminDate('${d}')">
+        <span>${fmtDate(d)}</span><b>${counts[d]}</b></button>`).join('')
+    : `<span class="adm-muted">${t('noUpcoming')}</span>`;
+
+  const day = list.filter(b => b.booking_date === adminDate);
+  const activeCount = day.filter(b => b.status === 'active').length;
+
+  // Slot untuk tarikh ni + slot lama yang masih ada booking (cth. Malam 1/2 pada hari biasa)
+  const slotIds = new Set(getSlotsForDate(adminDate).map(s => s.id));
+  day.forEach(b => slotIds.add(b._slotId));
+  const slots = [...slotIds].sort((a, b) => (SLOT_ORDER[a]||9) - (SLOT_ORDER[b]||9))
+    .map(id => SLOTS.find(s => s.id === id)).filter(Boolean);
+
+  let h = `<div class="adm-daysum"><strong>${fmtDate(adminDate, true)}</strong>
+    <span>${activeCount} ${t('bookingsWord')} ${t('activeWord')}</span></div>`;
+
+  if (!day.length) {
+    el.innerHTML = h + `<div class="empty-state"><p>${t('noBookingsDate')}</p></div>`;
+    return;
   }
 
-  if(!list.length){ el.innerHTML=`<div class="empty-state"><p>${t('recentEmpty')}</p></div>`; return; }
+  slots.forEach(s => {
+    h += `<div class="adm-slot"><div class="adm-slot-head">${slotLabel(s.id)} <span>${s.time}</span></div><div class="adm-courts">`;
+    COURTS.forEach(c => {
+      const bs = day.filter(b => b._courtId === c.id && b._slotId === s.id)
+                    .sort((a, b) => (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1));
+      if (!bs.length) {
+        h += `<div class="adm-court free"><div class="adm-court-name">${c.name}</div><div class="adm-muted">${t('free')}</div></div>`;
+        return;
+      }
+      bs.forEach(b => {
+        h += `<div class="adm-court ${b.status==='active'?'taken':'cancelled'}">
+          <div class="adm-court-top"><span class="adm-court-name">${c.name}</span><span class="adm-sport">${sportLabel(b.sport)}</span></div>
+          <div class="adm-who">${esc(b._name || b._matric)}</div>
+          <div class="adm-meta"><span class="adm-prog">${esc(b._course)}</span> ${esc(b._matric)}</div>
+          <div class="adm-email">${esc(b._email)}</div>
+          <div class="adm-court-foot">${b.status==='active' ? cancelBtn(b) : statusBadge(b)}
+            ${b.created_at ? `<span class="adm-muted" title="${t('thBookedAt')}">${t('thBookedAt')} ${fmtDateTime(b.created_at)}</span>` : ''}</div>
+        </div>`;
+      });
+    });
+    h += `</div></div>`;
+  });
+  el.innerHTML = h;
+}
 
-  el.innerHTML=`<div style="overflow-x:auto;"><table class="data-table">
+/* ── Paparan 2: Ikut program — kumpulan boleh buka/tutup ── */
+function renderAdminByProgram(el, list) {
+  if (!list.length) { el.innerHTML = `<div class="empty-state"><p>${t('recentEmpty')}</p></div>`; return; }
+  const groups = {};
+  list.forEach(b => { (groups[b._course] = groups[b._course] || []).push(b); });
+  const keys = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length || a.localeCompare(b));
+  const autoOpen = !!adminFilter; // bila cari, buka semua supaya hasil nampak
+
+  el.innerHTML = keys.map(k => {
+    const rows = groups[k].sort((a, b) => b.booking_date.localeCompare(a.booking_date) || (SLOT_ORDER[a._slotId]||9) - (SLOT_ORDER[b._slotId]||9));
+    const act = rows.filter(b => b.status === 'active').length;
+    const open = autoOpen || adminOpenPrograms.has(k);
+    return `<details class="adm-group" ${open?'open':''} data-prog="${esc(k)}" ontoggle="toggleAdminProgram(this.dataset.prog, this.open)">
+      <summary><span class="adm-prog">${esc(k)}</span>
+        <span class="adm-group-count">${rows.length} ${t('bookingsWord')}${adminShowCancelled ? ` · ${act} ${t('activeWord')}` : ''}</span></summary>
+      <div class="adm-rows">${rows.map(b => `
+        <div class="adm-row ${b.status!=='active'?'is-cancelled':''}">
+          <div class="adm-row-date"><strong>${fmtDate(b.booking_date)}</strong><span>${slotLabel(b._slotId) || slotLabelFromMs(b.slots?.label_ms)}</span></div>
+          <div class="adm-row-main"><div class="adm-who">${esc(b._name || b._matric)}</div>
+            <div class="adm-meta">${esc(b._matric)} · ${b.courts?.name||''} · ${sportLabel(b.sport)}</div></div>
+          <div class="adm-row-act">${b.status==='active' ? cancelBtn(b) : statusBadge(b)}</div>
+        </div>`).join('')}</div>
+    </details>`;
+  }).join('');
+}
+
+/* ── Paparan 3: Senarai penuh — disusun ikut tarikh tempahan ── */
+function renderAdminFullList(el, list) {
+  if (!list.length) { el.innerHTML = `<div class="empty-state"><p>${t('recentEmpty')}</p></div>`; return; }
+  list.sort((a, b) => b.booking_date.localeCompare(a.booking_date) || (SLOT_ORDER[a._slotId]||9) - (SLOT_ORDER[b._slotId]||9) || (a._courtId - b._courtId));
+  el.innerHTML = `<div style="overflow-x:auto;"><table class="data-table">
     <thead><tr>
+      <th>${t('sumDate')}</th><th>${t('sumSlot')}</th><th>${t('sumCourt')}</th>
       <th>${t('thStudent')}</th><th>${t('thCourse')}</th><th>${t('sumSport')}</th>
-      <th>${t('sumCourt')}</th><th>${t('sumDate')}</th><th>${t('sumSlot')}</th>
       <th>Status</th><th>${t('thAction')}</th>
     </tr></thead>
-    <tbody>${list.map(b=>`<tr>
-      <td><strong>${b._matric}</strong><br><span style="font-size:10px;color:var(--muted);">${b._email}</span></td>
-      <td><span class="badge badge-active" style="background:var(--green-soft);color:var(--green-700);">${b._course}</span></td>
-      <td>${sportLabel(b.sport)}</td>
+    <tbody>${list.map(b => `<tr>
+      <td style="white-space:nowrap;"><strong>${fmtDate(b.booking_date, true)}</strong></td>
+      <td style="font-size:11px;white-space:nowrap;">${slotLabel(b._slotId) || slotLabelFromMs(b.slots?.label_ms)}</td>
       <td>${b.courts?.name||''}</td>
-      <td>${b.booking_date}</td>
-      <td style="font-size:11px;">${slotLabelFromMs(b.slots?.label_ms)}</td>
-      <td><span class="badge badge-${b.status==='active'?'active':'cancelled'}">${b.status==='active'?t('active'):t('cancelled')}</span></td>
-      <td>${b.status==='active'?`<button class="btn-danger-sm" onclick="adminCancelBooking('${b.id}')">${t('btnCancel')}</button>`:'—'}</td>
+      <td><strong>${esc(b._name || b._matric)}</strong><br><span style="font-size:10px;color:var(--muted);">${esc(b._matric)} · ${esc(b._email)}</span></td>
+      <td><span class="adm-prog">${esc(b._course)}</span></td>
+      <td>${sportLabel(b.sport)}</td>
+      <td>${statusBadge(b)}</td>
+      <td>${cancelBtn(b) || '—'}</td>
     </tr>`).join('')}</tbody></table></div>`;
 }
 

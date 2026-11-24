@@ -223,7 +223,7 @@ Deno.serve(async (req) => {
 
         const { data } = await supabase
           .from("bookings")
-          .select("id, sport, booking_date, status, students(email), courts(name), slots(label_ms)")
+          .select("id, sport, booking_date, status, created_at, court_id, slot_id, students(email, nama, matric, kursus), courts(name), slots(label_ms)")
           .order("created_at", { ascending: false });
 
         return json({ success: true, bookings: data || [] });
