@@ -370,6 +370,7 @@
     <div class="accent-bar"></div>
 
     <div class="card-wrap">
+      <div id="reminderBanner"></div>
       <div id="stepBar" class="step-bar">
         <div class="step-node"><div class="step-circle" id="sc1">1</div><div class="step-label" id="sl1" data-i18n="stepSelect">Select</div></div>
         <div class="step-line" id="sline1"></div>
@@ -388,7 +389,9 @@
             <div class="card-grid" id="courtGrid"></div>
           </div>
           <div class="sec-label" data-i18n="secDate">3. Select Date</div>
-          <div class="form-group"><input class="form-input" type="date" id="inDate"></div>
+          <div class="form-group"><input class="form-input" type="date" id="inDate">
+            <div class="rule-hint" data-i18n="ruleHint">Bookings open up to 7 days ahead. Each program gets 1 advance booking — extra bookings open at 6:00pm the day before.</div>
+          </div>
           <button class="btn btn-primary" onclick="goToStep2()" data-i18n="btnNext">Next</button>
         </div>
       </div>

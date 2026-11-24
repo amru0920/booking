@@ -60,6 +60,96 @@ async function verifyPassword(password: string, stored: string): Promise<boolean
 const cleanEmail = (s: string) => (s || "").trim().toLowerCase();
 
 // ============================================================
+//  PERATURAN TEMPAHAN ADIL
+//  1) Tempahan hanya boleh dibuat MAX_ADVANCE_DAYS hari ke hadapan.
+//  2) Setiap pelajar hanya STUDENT_DAILY_LIMIT slot sehari.
+//  3) Setiap kumpulan (program + ambilan, cth. DFD 2402) boleh pegang
+//     PROGRAM_QUOTA tempahan aktif akan datang. Tempahan TAMBAHAN untuk
+//     tarikh D hanya dibuka mulai jam EXTRA_OPEN_HOUR (6 petang) pada D-1
+//     — beri peluang program lain dulu.
+// ============================================================
+const MAX_ADVANCE_DAYS = 7;
+const PROGRAM_QUOTA = 1;
+const EXTRA_OPEN_HOUR = 18;
+const STUDENT_DAILY_LIMIT = 1;   // 1 slot sehari setiap pelajar
+const MYT_OFFSET_MS = 8 * 60 * 60 * 1000; // Malaysia UTC+8
+
+const ymd = (d: Date) => d.toISOString().slice(0, 10);
+// Date yang medan UTC-nya = waktu dinding Malaysia
+const nowMyt = () => new Date(Date.now() + MYT_OFFSET_MS);
+function addDaysStr(s: string, n: number) {
+  const d = new Date(s + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return ymd(d);
+}
+// Kumpulan = program + ambilan, diambil dari email <matric>.<program>@domain
+//   matric 2402080 → ambilan "2402" (24 = tahun masuk 2024, 02 = intake ke-2)
+//   Jadi DFD ambilan 2402 & DFD ambilan 2501 dikira kumpulan BERLAINAN.
+function groupOf(s: { email: string; kursus?: string | null }) {
+  const [matric = "", fromEmail = ""] = s.email.split("@")[0].split(".");
+  const program = (fromEmail || s.kursus || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const cohort = /^\d{4}/.test(matric) ? matric.slice(0, 4) : "";
+  return { program, cohort };
+}
+
+type Student = { id: string; email: string; kursus?: string | null };
+
+async function checkBookingRules(s: Student, date: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || ""))
+    return { ok: false, code: "BAD_DATE", error: "Tarikh tidak sah." };
+
+  const now = nowMyt();
+  const today = ymd(now);
+  if (date < today)
+    return { ok: false, code: "PAST_DATE", error: "Tidak boleh tempah tarikh yang sudah lepas." };
+
+  const maxDate = addDaysStr(today, MAX_ADVANCE_DAYS);
+  if (date > maxDate)
+    return {
+      ok: false, code: "TOO_FAR", maxDays: MAX_ADVANCE_DAYS, maxDate,
+      error: `Tempahan hanya dibuka ${MAX_ADVANCE_DAYS} hari ke hadapan (sehingga ${maxDate}).`,
+    };
+
+  // (a) Had 1 slot sehari setiap pelajar
+  const { data: mine } = await supabase
+    .from("bookings").select("id")
+    .eq("student_id", s.id).eq("booking_date", date).eq("status", "active");
+  if (mine && mine.length >= STUDENT_DAILY_LIMIT)
+    return {
+      ok: false, code: "STUDENT_DAILY", date,
+      error: `Anda sudah ada tempahan pada ${date}. Setiap pelajar hanya boleh tempah ${STUDENT_DAILY_LIMIT} slot sehari.`,
+    };
+
+  // (b) Tempahan aktif akan datang oleh kumpulan (program + ambilan) yang sama
+  const { program, cohort } = groupOf(s);
+  let q = supabase
+    .from("bookings")
+    .select("booking_date, students!inner(email)")
+    .eq("status", "active")
+    .gte("booking_date", today);
+  q = program
+    ? q.ilike("students.email", `${cohort}%.${program}@%`)
+    : q.eq("student_id", s.id);
+  const { data: held } = await q;
+
+  if ((held?.length || 0) >= PROGRAM_QUOTA) {
+    const openDate = addDaysStr(date, -1);
+    const openAt = `${openDate}T${String(EXTRA_OPEN_HOUR).padStart(2, "0")}:00`;
+    if (now.toISOString().slice(0, 16) < openAt) {
+      const existingDates = [...new Set(held!.map((b) => b.booking_date))].sort();
+      const label = `${program.toUpperCase()}${cohort ? ` (${cohort})` : ""}`;
+      return {
+        ok: false, code: "PROGRAM_LIMIT",
+        program: program.toUpperCase(), cohort, existingDates, openDate, openAt,
+        error: `Kumpulan ${label} sudah ada tempahan (${existingDates.join(", ")}). ` +
+          `Untuk beri peluang program lain, tempahan tambahan untuk ${date} dibuka mulai ${openDate} jam 6:00 petang.`,
+      };
+    }
+  }
+  return { ok: true };
+}
+
+// ============================================================
 //  MAIN HANDLER
 // ============================================================
 Deno.serve(async (req) => {
@@ -147,8 +237,12 @@ Deno.serve(async (req) => {
       case "createBooking": {
         const email = cleanEmail(body.email);
         const { data: s } = await supabase
-          .from("students").select("id").eq("email", email).maybeSingle();
+          .from("students").select("id, email, kursus").eq("email", email).maybeSingle();
         if (!s) return json({ success: false, error: "Sila log masuk semula." });
+
+        // peraturan adil (had hari & kuota program)
+        const rule = await checkBookingRules(s, body.date);
+        if (!rule.ok) return json({ success: false, ...rule });
 
         // validate sukan disokong oleh court
         const { data: court } = await supabase
@@ -171,6 +265,18 @@ Deno.serve(async (req) => {
           return json({ success: false, error: "Gagal tempah. Cuba lagi." });
         }
         return json({ success: true, booking: data });
+      }
+
+      // --------------------------------------------------
+      // checkBooking — semak awal (sebelum pilih slot) sama ada pelajar
+      // boleh tempah untuk tarikh ini. Tak simpan apa-apa.
+      // --------------------------------------------------
+      case "checkBooking": {
+        const email = cleanEmail(body.email);
+        const { data: s } = await supabase
+          .from("students").select("id, email, kursus").eq("email", email).maybeSingle();
+        if (!s) return json({ success: false, error: "Sila log masuk semula." });
+        return json({ success: true, ...(await checkBookingRules(s, body.date)) });
       }
 
       // --------------------------------------------------
@@ -206,7 +312,7 @@ Deno.serve(async (req) => {
 
         const { data } = await supabase
           .from("bookings")
-          .select("id, sport, booking_date, status, courts(name), slots(label_ms)")
+          .select("id, sport, booking_date, status, court_id, slot_id, courts(name), slots(label_ms)")
           .eq("student_id", s.id)
           .order("booking_date", { ascending: false });
 

@@ -106,7 +106,15 @@ const LANG = {
     upcomingDates:'Upcoming dates with bookings', noUpcoming:'No upcoming bookings.',
     noBookingsDate:'No bookings on this date.',
     bookingsWord:'bookings', activeWord:'active', thBookedAt:'Booked on',
-    days:['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
+    days:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],
+    ruleHint:'Bookings open up to 7 days ahead · 1 slot per student per day · each program intake gets 1 advance booking — extra bookings open at 6:00pm the day before.',
+    ruleTooFar:'Bookings only open {n} days ahead (until {max}). Please choose an earlier date.',
+    rulePast:'You cannot book a date that has already passed.',
+    ruleDaily:'You already have a booking on <b>{date}</b>. Each student can book only 1 slot per day.',
+    ruleProgramTitle:'Give other programs a chance 🙏',
+    ruleProgram:'Your group <b>{p}</b> already has a booking on <b>{dates}</b>. To keep things fair, extra bookings for <b>{date}</b> open from <b>{open}, 6:00pm</b>. If the court is still free then, come back and book it.',
+    remindToday:'Today', remindTomorrow:'Tomorrow', remindTitle:'Reminder: you have a booking', remindNext:'Your next booking',
+    btnCalendar:'📅 Add to calendar', btnDetails:'Details'
   },
   ms: {
     appName:'TVET MARA Lumut · Tempahan Court', heroSub:'TVET MARA Lumut — khusus pelajar',
@@ -168,7 +176,15 @@ const LANG = {
     upcomingDates:'Tarikh akan datang yang ada tempahan', noUpcoming:'Tiada tempahan akan datang.',
     noBookingsDate:'Tiada tempahan pada tarikh ini.',
     bookingsWord:'tempahan', activeWord:'aktif', thBookedAt:'Ditempah pada',
-    days:['Ahd','Isn','Sel','Rab','Kha','Jum','Sab']
+    days:['Ahd','Isn','Sel','Rab','Kha','Jum','Sab'],
+    ruleHint:'Tempahan dibuka sehingga 7 hari ke hadapan · 1 slot sehari setiap pelajar · setiap program (ikut ambilan) dapat 1 tempahan awal — tempahan tambahan dibuka jam 6:00 petang sehari sebelum.',
+    ruleTooFar:'Tempahan hanya dibuka {n} hari ke hadapan (sehingga {max}). Sila pilih tarikh lebih awal.',
+    rulePast:'Tidak boleh tempah tarikh yang sudah lepas.',
+    ruleDaily:'Anda sudah ada tempahan pada <b>{date}</b>. Setiap pelajar hanya boleh tempah 1 slot sehari.',
+    ruleProgramTitle:'Beri peluang program lain 🙏',
+    ruleProgram:'Kumpulan anda <b>{p}</b> sudah ada tempahan pada <b>{dates}</b>. Untuk adil kepada semua, tempahan tambahan untuk <b>{date}</b> hanya dibuka mulai <b>{open}, jam 6:00 petang</b>. Kalau court masih kosong waktu itu, sila datang semula untuk tempah.',
+    remindToday:'Hari ini', remindTomorrow:'Esok', remindTitle:'Peringatan: anda ada tempahan', remindNext:'Tempahan anda seterusnya',
+    btnCalendar:'📅 Tambah ke kalendar', btnDetails:'Butiran'
   }
 };
 function t(key) { return (LANG[lang] && LANG[lang][key]) || key; }
@@ -197,6 +213,7 @@ function applyLang() {
   if (currentStudentTab === 'history' && document.getElementById('historyCard') &&
       document.getElementById('historyCard').style.display !== 'none') renderStudentHistory();
   if (isAdmin) renderAdminRecent();
+  if (currentEmail) renderReminder();
 }
 
 /* ───────── [STATE] ───────── */
@@ -215,11 +232,89 @@ async function callApi(payload) {
 }
 
 /* ───────── UTILS ───────── */
-function showAlert(elId, msg, type='danger') {
+function showAlert(elId, msg, type='danger', persist=false) {
   const el = document.getElementById(elId);
   if (!el) return;
   el.innerHTML = `<div class="alert alert-${type}">${msg}</div>`;
-  setTimeout(() => { if (el) el.innerHTML = ''; }, 5000);
+  clearTimeout(el._alertTimer);
+  if (!persist) el._alertTimer = setTimeout(() => { if (el) el.innerHTML = ''; }, 5000);
+}
+
+/* ───────── [PERATURAN ADIL] — mesti sama dengan backend ───────── */
+const MAX_ADVANCE_DAYS = 7;
+function maxBookDate() { return addDays(localToday(), MAX_ADVANCE_DAYS); }
+/* Tukar respons peraturan dari backend → mesej ikut bahasa. Pulang null kalau bukan isu peraturan. */
+function ruleMessage(r, date) {
+  if (!r || r.ok !== false || !r.code) return null;
+  if (r.code === 'TOO_FAR') return t('ruleTooFar').replace('{n}', r.maxDays).replace('{max}', fmtDate(r.maxDate, true));
+  if (r.code === 'PAST_DATE') return t('rulePast');
+  if (r.code === 'STUDENT_DAILY') return t('ruleDaily').replace('{date}', fmtDate(r.date || date));
+  if (r.code === 'PROGRAM_LIMIT') {
+    return `<strong>${t('ruleProgramTitle')}</strong><br>` + t('ruleProgram')
+      .replace('{p}', esc(r.program + (r.cohort ? ` (${r.cohort})` : '')))
+      .replace('{dates}', (r.existingDates || []).map(d => fmtDate(d)).join(', '))
+      .replace('{date}', fmtDate(date))
+      .replace('{open}', fmtDate(r.openDate));
+  }
+  return esc(r.error || '');
+}
+
+/* ───────── [PERINGATAN] — banner dalam app + "Tambah ke kalendar" ─────────
+   Kalendar telefon (Google Calendar) akan beri notifikasi automatik sebelum main. */
+const SLOT_TIMES = { 1:['17:00','19:00'], 2:['20:00','21:30'], 3:['21:30','23:00'], 4:['21:00','23:00'] };
+function bookingSlotId(b) {
+  if (b.slot_id) return b.slot_id;
+  const ms = b.slots?.label_ms || '';
+  return /Sesi 1/i.test(ms) ? 2 : /Sesi 2/i.test(ms) ? 3 : /Petang/i.test(ms) ? 1 : 4;
+}
+function bookingSlotText(b) {
+  const id = bookingSlotId(b), s = SLOTS.find(x => x.id === id);
+  return s ? `${slotLabel(id)} (${s.time})` : slotLabelFromMs(b.slots?.label_ms);
+}
+function calendarUrl(b) {
+  const [st, en] = SLOT_TIMES[bookingSlotId(b)] || ['17:00','19:00'];
+  const d = b.booking_date.replace(/-/g, '');
+  const court = b.courts?.name || 'Court';
+  const p = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: `${sportLabel(b.sport)} — ${court}`,
+    dates: `${d}T${st.replace(':','')}00/${d}T${en.replace(':','')}00`,
+    ctz: 'Asia/Kuala_Lumpur',
+    details: `${t('appName')}\n${court} · ${bookingSlotText(b)}`,
+    location: 'TVET MARA Lumut'
+  });
+  return `https://calendar.google.com/calendar/render?${p}`;
+}
+/* Tempahan aktif terdekat yang belum tamat */
+function nextBooking() {
+  const today = localToday(), now = new Date();
+  const hhmm = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+  return studentBookings
+    .filter(b => b.status === 'active' &&
+      (b.booking_date > today || (b.booking_date === today && (SLOT_TIMES[bookingSlotId(b)]?.[1] || '23:59') > hhmm)))
+    .sort((a, b) => a.booking_date.localeCompare(b.booking_date) ||
+      (SLOT_TIMES[bookingSlotId(a)]?.[0] || '').localeCompare(SLOT_TIMES[bookingSlotId(b)]?.[0] || ''))[0];
+}
+function renderReminder() {
+  const el = document.getElementById('reminderBanner'); if (!el) return;
+  const b = nextBooking();
+  if (!b) { el.innerHTML = ''; return; }
+  const today = localToday();
+  const when = b.booking_date === today ? t('remindToday')
+             : b.booking_date === addDays(today, 1) ? t('remindTomorrow') : fmtDate(b.booking_date);
+  const soon = b.booking_date <= addDays(today, 1);
+  const idx = studentBookings.indexOf(b);
+  el.innerHTML = `<div class="reminder ${soon ? 'is-soon' : ''}">
+    <div class="reminder-icon">${soon ? '🔔' : '📌'}</div>
+    <div class="reminder-body">
+      <div class="reminder-kicker">${soon ? t('remindTitle') : t('remindNext')}</div>
+      <div class="reminder-main"><strong>${when}</strong> · ${b.courts?.name || 'Court'} · ${sportLabel(b.sport)}</div>
+      <div class="reminder-sub">${bookingSlotText(b)}</div>
+      <div class="reminder-actions">
+        <a class="btn-outline-sm" href="${calendarUrl(b)}" target="_blank" rel="noopener">${t('btnCalendar')}</a>
+        <button class="btn-outline-sm" type="button" onclick="openBookingModal(studentBookings[${idx}])">${t('btnDetails')}</button>
+      </div>
+    </div></div>`;
 }
 function clearAlert(elId) { const el = document.getElementById(elId); if (el) el.innerHTML = ''; }
 function openBookingModal(booking) {
@@ -227,7 +322,8 @@ function openBookingModal(booking) {
   if (!modal || !booking) return;
   const status = booking.status === 'active' ? t('active') : t('cancelled');
   const court = booking.courts?.name || 'Court';
-  const slot = slotLabelFromMs(booking.slots?.label_ms);
+  const slot = bookingSlotText(booking);
+  const upcoming = booking.status === 'active' && booking.booking_date >= localToday();
   document.getElementById('modalTitle').textContent = `${court} — ${sportLabel(booking.sport)}`;
   document.getElementById('modalStatus').textContent = status;
   document.getElementById('modalStatus').className = `modal-status ${booking.status === 'active' ? 'is-active' : 'is-cancelled'}`;
@@ -236,8 +332,9 @@ function openBookingModal(booking) {
     <div class="modal-detail"><span>${t('sumSlot')}</span><strong>${slot}</strong></div>
     <div class="modal-detail"><span>${t('sumSport')}</span><strong>${sportLabel(booking.sport)}</strong></div>
     <div class="modal-detail"><span>${t('sumEmail')}</span><strong>${currentEmail || ''}</strong></div>`;
-  document.getElementById('modalActions').innerHTML = booking.status === 'active'
-    ? `<button class="btn btn-danger" type="button" onclick="closeBookingModal();cancelMyBooking('${booking.id}')">${t('btnCancel')}</button>`
+  document.getElementById('modalActions').innerHTML = upcoming
+    ? `<a class="btn btn-primary" href="${calendarUrl(booking)}" target="_blank" rel="noopener">${t('btnCalendar')}</a>
+       <button class="btn btn-danger" type="button" onclick="closeBookingModal();cancelMyBooking('${booking.id}')">${t('btnCancel')}</button>`
     : '';
   modal.hidden = false;
   document.body.classList.add('modal-open');
@@ -416,6 +513,7 @@ function doLogout() {
   currentEmail=null;currentName=null;isAdmin=false;
   selectedSport=null;selectedCourtId=null;selectedSlotId=null;
   bookedSlots=[];studentBookings=[];adminBookings=[];
+  const rb=document.getElementById('reminderBanner'); if(rb) rb.innerHTML='';
   document.getElementById('userChip').style.display='none';
   resetLoginForm(); hideAdminLogin(); showScreen('screenLogin');
 }
@@ -468,9 +566,9 @@ function goToStep1() {
   selectedSport=null;selectedCourtId=null;selectedSlotId=null;
   renderSportSelection();
   document.getElementById('courtSelectionDiv').style.display='none';
-  const today=new Date().toISOString().split('T')[0];
+  const today=localToday(), max=maxBookDate();
   const d=document.getElementById('inDate');
-  if(d){d.min=today;if(!d.value||d.value<today)d.value=today;}
+  if(d){d.min=today;d.max=max;if(!d.value||d.value<today||d.value>max)d.value=today;}
 }
 async function goToStep2() {
   clearAlert('s1Alert');
@@ -480,7 +578,12 @@ async function goToStep2() {
   if(!date){showAlert('s1Alert',t('aSelectDate'),'warning');return;}
   showAlert('s1Alert',t('aCheckingSlots'),'info');
   try {
-    const data=await callApi({action:'getAvailability',date});
+    const [data, rule]=await Promise.all([
+      callApi({action:'getAvailability',date}),
+      callApi({action:'checkBooking',email:currentEmail,date}).catch(()=>null)
+    ]);
+    const ruleMsg=ruleMessage(rule,date);
+    if(ruleMsg){ showAlert('s1Alert',ruleMsg,'warning',true); return; }
     bookedSlots=data.booked||[]; clearAlert('s1Alert');
     document.getElementById('step1Div').style.display='none';
     document.getElementById('step2Div').style.display='block';
@@ -550,8 +653,17 @@ async function submitBooking() {
     const data=await callApi({action:'createBooking',email:currentEmail,court_id:selectedCourtId,slot_id:selectedSlotId,sport:selectedSport,date});
     if(data.success){
       showAlert('s3Alert',`${t('bookSuccess')} ${data.booking.id.slice(0,8).toUpperCase()}`,'success');
-      setTimeout(()=>{goToStep1();showStudentTab('book');loadMyBookings();},2500);
-    } else showAlert('s3Alert',data.error||t('bookFail'));
+      const court=COURTS.find(c=>c.id===selectedCourtId);
+      const newBooking={...data.booking, courts:{name:court?.name}};
+      setTimeout(async()=>{
+        goToStep1();showStudentTab('book');await loadMyBookings();
+        openBookingModal(studentBookings.find(b=>b.id===newBooking.id)||newBooking); // terus tawar "Tambah ke kalendar"
+      },1500);
+    } else {
+      const ruleMsg=ruleMessage(data,date);
+      if(ruleMsg) showAlert('s3Alert',ruleMsg,'warning',true);
+      else showAlert('s3Alert',esc(data.error||t('bookFail')));
+    }
   } catch(e){ showAlert('s3Alert',t('aServerFail')); }
 }
 
@@ -574,8 +686,9 @@ function showStudentTab(tab) {
 /* ───────── [JADUAL] ───────── */
 async function loadSchedule() {
   const dateEl=document.getElementById('scheduleDate'); if(!dateEl) return;
-  const today=new Date().toISOString().split('T')[0];
+  const today=localToday();
   if(!dateEl.value) dateEl.value=today; if(!dateEl.min) dateEl.min=today;
+  dateEl.max=maxBookDate();
   const date=dateEl.value;
   const grid=document.getElementById('scheduleGrid');
   grid.innerHTML=`<div class="empty-state"><p>${t('loading')}</p></div>`;
@@ -613,6 +726,7 @@ function planFromSchedule(date,courtId) {
 /* ───────── [HISTORY] ───────── */
 async function loadMyBookings() {
   try { const data=await callApi({action:'myBookings',email:currentEmail}); if(data.success) studentBookings=data.bookings||[]; } catch(e){}
+  renderReminder();
 }
 function renderStudentHistory() {
   const el=document.getElementById('historyListEl'); if(!el) return;
@@ -715,6 +829,7 @@ function normAdminBooking(b) {
     _name: b.students?.nama || '',
     _matric: b.students?.matric || ps.matric,
     _course: (b.students?.kursus || ps.course || '—').toUpperCase(),
+    _group: (b.students?.kursus || ps.course || '—').toUpperCase() + (/^\d{4}/.test(ps.matric) ? ' · ' + ps.matric.slice(0, 4) : ''),
     _slotId: slotId,
     _courtId: courtId
   };
@@ -822,7 +937,7 @@ function renderAdminByDate(el, list) {
 function renderAdminByProgram(el, list) {
   if (!list.length) { el.innerHTML = `<div class="empty-state"><p>${t('recentEmpty')}</p></div>`; return; }
   const groups = {};
-  list.forEach(b => { (groups[b._course] = groups[b._course] || []).push(b); });
+  list.forEach(b => { (groups[b._group] = groups[b._group] || []).push(b); });
   const keys = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length || a.localeCompare(b));
   const autoOpen = !!adminFilter; // bila cari, buka semua supaya hasil nampak
 
@@ -910,8 +1025,8 @@ async function adminResetPassword(email) {
 
 /* ───────── [INIT] ───────── */
 document.addEventListener('DOMContentLoaded',()=>{
-  const today=new Date().toISOString().split('T')[0];
-  const d=document.getElementById('inDate'); if(d){d.min=today;d.value=today;}
+  const today=localToday();
+  const d=document.getElementById('inDate'); if(d){d.min=today;d.max=maxBookDate();d.value=today;}
   document.getElementById('inEmail')?.addEventListener('keydown',e=>{if(e.key==='Enter')checkEmail();});
   document.getElementById('inPass')?.addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});
   document.getElementById('inAdminPass')?.addEventListener('keydown',e=>{if(e.key==='Enter')doAdminLogin();});
