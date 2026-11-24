@@ -65,14 +65,16 @@ const cleanEmail = (s: string) => (s || "").trim().toLowerCase();
 //  2) Setiap pelajar hanya STUDENT_DAILY_LIMIT slot sehari.
 //  3) Setiap kumpulan (program + ambilan, cth. DFD 2402) boleh pegang
 //     PROGRAM_QUOTA tempahan aktif akan datang. Tempahan TAMBAHAN untuk
-//     tarikh D hanya dibuka mulai jam EXTRA_OPEN_HOUR (6 petang) pada D-1
-//     — beri peluang program lain dulu.
+//     tarikh D hanya dibuka pada hari D itu sendiri mulai jam EXTRA_OPEN_HOUR
+//     (6 petang) — beri peluang program lain dulu; sisa slot malam je.
+//  4) Slot yang sudah bermula (hari ini) tidak boleh ditempah.
 // ============================================================
 const MAX_ADVANCE_DAYS = 7;
 const PROGRAM_QUOTA = 1;
 const EXTRA_OPEN_HOUR = 18;
 const STUDENT_DAILY_LIMIT = 1;   // 1 slot sehari setiap pelajar
 const MYT_OFFSET_MS = 8 * 60 * 60 * 1000; // Malaysia UTC+8
+const SLOT_START: Record<number, string> = { 1: "17:00", 2: "20:00", 3: "21:30", 4: "21:00" };
 
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
 // Date yang medan UTC-nya = waktu dinding Malaysia
@@ -133,7 +135,8 @@ async function checkBookingRules(s: Student, date: string) {
   const { data: held } = await q;
 
   if ((held?.length || 0) >= PROGRAM_QUOTA) {
-    const openDate = addDaysStr(date, -1);
+    // Dibuka pada HARI ITU SENDIRI jam 6 petang — sisa slot malam yang masih kosong
+    const openDate = date;
     const openAt = `${openDate}T${String(EXTRA_OPEN_HOUR).padStart(2, "0")}:00`;
     if (now.toISOString().slice(0, 16) < openAt) {
       const existingDates = [...new Set(held!.map((b) => b.booking_date))].sort();
@@ -142,7 +145,7 @@ async function checkBookingRules(s: Student, date: string) {
         ok: false, code: "PROGRAM_LIMIT",
         program: program.toUpperCase(), cohort, existingDates, openDate, openAt,
         error: `Kumpulan ${label} sudah ada tempahan (${existingDates.join(", ")}). ` +
-          `Untuk beri peluang program lain, tempahan tambahan untuk ${date} dibuka mulai ${openDate} jam 6:00 petang.`,
+          `Untuk beri peluang program lain, tempahan tambahan untuk ${date} hanya dibuka pada hari itu sendiri mulai jam 6:00 petang (slot malam yang masih kosong).`,
       };
     }
   }
@@ -243,6 +246,12 @@ Deno.serve(async (req) => {
         // peraturan adil (had hari & kuota program)
         const rule = await checkBookingRules(s, body.date);
         if (!rule.ok) return json({ success: false, ...rule });
+
+        // slot hari ini yang sudah bermula tak boleh ditempah
+        const nowStr = nowMyt().toISOString().slice(0, 16); // YYYY-MM-DDTHH:MM (MYT)
+        const start = SLOT_START[Number(body.slot_id)];
+        if (start && `${body.date}T${start}` <= nowStr)
+          return json({ success: false, ok: false, code: "SLOT_STARTED", error: "Slot ini sudah bermula. Sila pilih slot lain." });
 
         // validate sukan disokong oleh court
         const { data: court } = await supabase

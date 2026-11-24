@@ -25,7 +25,7 @@ function getSlotsForDate(dateStr) {
 
 const COURTS = [
   { id: 1, name: 'Court 1', sports: ['futsal','netball','handball'] },
-  { id: 2, name: 'Court 2', sports: ['futsal'] },
+  { id: 2, name: 'Court 2', sports: ['futsal','handball'] },
   { id: 3, name: 'Court 3', sports: ['volleyball'] },
   { id: 4, name: 'Court 4', sports: ['volleyball'] }
 ];
@@ -107,12 +107,13 @@ const LANG = {
     noBookingsDate:'No bookings on this date.',
     bookingsWord:'bookings', activeWord:'active', thBookedAt:'Booked on',
     days:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],
-    ruleHint:'Bookings open up to 7 days ahead · 1 slot per student per day · each program intake gets 1 advance booking — extra bookings open at 6:00pm the day before.',
+    ruleHint:'Bookings open up to 7 days ahead · 1 slot per student per day · each program intake gets 1 advance booking — extra bookings open at 6:00pm on the day itself (night slots).',
+    slotStarted:'This slot has already started. Please choose another slot.',
     ruleTooFar:'Bookings only open {n} days ahead (until {max}). Please choose an earlier date.',
     rulePast:'You cannot book a date that has already passed.',
     ruleDaily:'You already have a booking on <b>{date}</b>. Each student can book only 1 slot per day.',
     ruleProgramTitle:'Give other programs a chance 🙏',
-    ruleProgram:'Your group <b>{p}</b> already has a booking on <b>{dates}</b>. To keep things fair, extra bookings for <b>{date}</b> open from <b>{open}, 6:00pm</b>. If the court is still free then, come back and book it.',
+    ruleProgram:'Your group <b>{p}</b> already has a booking on <b>{dates}</b>. To keep things fair, extra bookings for <b>{date}</b> only open <b>on that day itself from 6:00pm</b>. If a night slot is still free then, come back and book it.',
     remindToday:'Today', remindTomorrow:'Tomorrow', remindTitle:'Reminder: you have a booking', remindNext:'Your next booking',
     btnCalendar:'📅 Add to calendar', btnDetails:'Details'
   },
@@ -177,12 +178,13 @@ const LANG = {
     noBookingsDate:'Tiada tempahan pada tarikh ini.',
     bookingsWord:'tempahan', activeWord:'aktif', thBookedAt:'Ditempah pada',
     days:['Ahd','Isn','Sel','Rab','Kha','Jum','Sab'],
-    ruleHint:'Tempahan dibuka sehingga 7 hari ke hadapan · 1 slot sehari setiap pelajar · setiap program (ikut ambilan) dapat 1 tempahan awal — tempahan tambahan dibuka jam 6:00 petang sehari sebelum.',
+    ruleHint:'Tempahan dibuka sehingga 7 hari ke hadapan · 1 slot sehari setiap pelajar · setiap program (ikut ambilan) dapat 1 tempahan awal — tempahan tambahan dibuka pada hari itu sendiri jam 6:00 petang (slot malam).',
+    slotStarted:'Slot ini sudah bermula. Sila pilih slot lain.',
     ruleTooFar:'Tempahan hanya dibuka {n} hari ke hadapan (sehingga {max}). Sila pilih tarikh lebih awal.',
     rulePast:'Tidak boleh tempah tarikh yang sudah lepas.',
     ruleDaily:'Anda sudah ada tempahan pada <b>{date}</b>. Setiap pelajar hanya boleh tempah 1 slot sehari.',
     ruleProgramTitle:'Beri peluang program lain 🙏',
-    ruleProgram:'Kumpulan anda <b>{p}</b> sudah ada tempahan pada <b>{dates}</b>. Untuk adil kepada semua, tempahan tambahan untuk <b>{date}</b> hanya dibuka mulai <b>{open}, jam 6:00 petang</b>. Kalau court masih kosong waktu itu, sila datang semula untuk tempah.',
+    ruleProgram:'Kumpulan anda <b>{p}</b> sudah ada tempahan pada <b>{dates}</b>. Untuk adil kepada semua, tempahan tambahan untuk <b>{date}</b> hanya dibuka <b>pada hari itu sendiri mulai jam 6:00 petang</b>. Kalau slot malam masih kosong waktu itu, sila datang semula untuk tempah.',
     remindToday:'Hari ini', remindTomorrow:'Esok', remindTitle:'Peringatan: anda ada tempahan', remindNext:'Tempahan anda seterusnya',
     btnCalendar:'📅 Tambah ke kalendar', btnDetails:'Butiran'
   }
@@ -248,6 +250,7 @@ function ruleMessage(r, date) {
   if (!r || r.ok !== false || !r.code) return null;
   if (r.code === 'TOO_FAR') return t('ruleTooFar').replace('{n}', r.maxDays).replace('{max}', fmtDate(r.maxDate, true));
   if (r.code === 'PAST_DATE') return t('rulePast');
+  if (r.code === 'SLOT_STARTED') return t('slotStarted');
   if (r.code === 'STUDENT_DAILY') return t('ruleDaily').replace('{date}', fmtDate(r.date || date));
   if (r.code === 'PROGRAM_LIMIT') {
     return `<strong>${t('ruleProgramTitle')}</strong><br>` + t('ruleProgram')
@@ -605,8 +608,11 @@ function renderSlots() {
   const pg=document.getElementById('slotGridAfternoon'), ng=document.getElementById('slotGridNight');
   if(!pg||!ng) return; pg.innerHTML=''; ng.innerHTML='';
   const date=document.getElementById('inDate').value;
+  const now=new Date(), hhmm=`${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
   getSlotsForDate(date).forEach(s=>{
-    const isBooked=isSlotBooked(selectedCourtId, s.id);
+    // slot hari ini yang sudah bermula → tak boleh pilih
+    const started=date===localToday() && SLOT_TIMES[s.id][0]<=hhmm;
+    const isBooked=isSlotBooked(selectedCourtId, s.id) || started;
     const btn=document.createElement('button');
     btn.className='slot-btn'+(isBooked?' booked':'')+(selectedSlotId===s.id?' selected':'');
     btn.disabled=isBooked;
