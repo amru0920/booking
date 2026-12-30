@@ -90,7 +90,7 @@ const LANG = {
     impCancel:'Cancel', impConfirm:'Import {n} students', impProgress:'Importing... {d} of {n}',
     impDone:'{a} students added, {e} already registered.', impRetry:'Press import again to continue.',
     exportTitle:'Export students to Excel',
-    exportSub:'Download every registered student: matric no., name, email and course. Passwords and IC numbers are not included.',
+    exportSub:'Download every registered student: matric no., name and email, in the same layout as the student email system template. Passwords and IC numbers are not included.',
     btnExport:'Export all students', expLoading:'Preparing file...', expDone:'{n} students exported.', expEmpty:'No students registered yet.',
     resetTitle:'Reset student password',
     resetSub:'When a student messages you about a forgotten password, enter their email here to reset it.',
@@ -177,7 +177,7 @@ const LANG = {
     impCancel:'Batal', impConfirm:'Import {n} pelajar', impProgress:'Sedang import... {d} daripada {n}',
     impDone:'{a} pelajar ditambah, {e} sudah berdaftar.', impRetry:'Tekan import sekali lagi untuk sambung.',
     exportTitle:'Eksport pelajar ke Excel',
-    exportSub:'Muat turun semua pelajar berdaftar: no. matrik, nama, email dan kursus. Kata laluan dan IC tidak disertakan.',
+    exportSub:'Muat turun semua pelajar berdaftar: no. matrik, nama dan email, ikut format templat sistem email pelajar. Kata laluan dan IC tidak disertakan.',
     btnExport:'Eksport semua pelajar', expLoading:'Menyediakan fail...', expDone:'{n} pelajar dieksport.', expEmpty:'Belum ada pelajar berdaftar.',
     resetTitle:'Reset kata laluan pelajar',
     resetSub:'Bila pelajar WhatsApp untuk lupa kata laluan, masukkan email mereka di sini untuk reset.',
@@ -1226,7 +1226,49 @@ async function downloadImportTemplate() {
 }
 
 /* ───────── [ADMIN] EKSPORT PELAJAR ─────────
-   Nama sheet & tajuk lajur sepadan dengan import di sistem semak email pelajar. */
+   Fail ikut template-pelajar.xlsx di sistem semak email pelajar, supaya boleh diimport terus.
+   SheetJS versi percuma tak tulis gaya sel, jadi styles.xml & sheet1.xml diganti selepas fail dijana. */
+const EXPORT_STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+  '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+  '<fonts count="2"><font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font>' +
+  '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font></fonts>' +
+  '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+  '<fill><patternFill patternType="solid"><fgColor rgb="FF1B3A8B"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+  '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
+  '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+  '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+  '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +          // 1: sel data (teks)
+  '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf></cellXfs>' + // 2: tajuk
+  '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+
+function buildStudentXlsx(rows) {
+  const ws = XLSX.utils.aoa_to_sheet([['No. Matrik', 'Nama', 'Email'], ...rows]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Pelajar');
+  const zip = XLSX.CFB.read(new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' })), { type: 'array' });
+  const setPart = (path, xml) => {
+    const part = XLSX.CFB.find(zip, path);
+    part.content = new TextEncoder().encode(xml);
+    part.size = part.content.length;
+  };
+  const sheet = new TextDecoder().decode(new Uint8Array(XLSX.CFB.find(zip, '/xl/worksheets/sheet1.xml').content))
+    .replace(/<sheetViews>.*?<\/sheetViews>/, '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>' +
+      '<sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="18" style="1" customWidth="1"/><col min="2" max="3" width="44" style="1" customWidth="1"/></cols>')
+    .replace(/<c r="([A-C])(\d+)"/g, (m, col, row) => `${m} s="${row === '1' ? 2 : 1}"`)
+    .replace('<row r="1"', '<row r="1" ht="24" customHeight="1"');
+  setPart('/xl/worksheets/sheet1.xml', sheet);
+  setPart('/xl/styles.xml', EXPORT_STYLES);
+  return XLSX.CFB.write(zip, { fileType: 'zip', type: 'array', compression: true });
+}
+
+function downloadXlsx(bytes, filename) {
+  const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
 async function exportStudents(btn) {
   const u = document.getElementById('inAdminUser').value.trim(), p = document.getElementById('inAdminPass').value;
   btn.disabled = true;
@@ -1235,15 +1277,9 @@ async function exportStudents(btn) {
     const [data] = await Promise.all([callApi({ action: 'adminExportStudents', adminUser: u, adminPass: p }), loadXlsx()]);
     if (!data.success) { showAlert('exportAlert', esc(data.error || t('aServerFail')), 'danger', true); return; }
     if (!data.students.length) { showAlert('exportAlert', t('expEmpty'), 'warning'); return; }
-    const rows = data.students.map(s => {
-      const ps = parseStudent(s.email);   // rekod lama mungkin tiada matrik/kursus
-      return [String(s.matric || ps.matric || '').toUpperCase(), s.nama, s.email, String(s.kursus || ps.course || '').toUpperCase()];
-    });
-    const ws = XLSX.utils.aoa_to_sheet([['No. Matrik', 'Nama', 'Email', 'Kursus'], ...rows]);
-    ws['!cols'] = [{ wch: 14 }, { wch: 40 }, { wch: 40 }, { wch: 10 }];
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Pelajar');
-    XLSX.writeFile(wb, `pelajar-${localToday()}.xlsx`);
+    // rekod lama mungkin tiada matrik — ambil dari email
+    const rows = data.students.map(s => [String(s.matric || parseStudent(s.email).matric).toUpperCase(), s.nama, s.email]);
+    downloadXlsx(buildStudentXlsx(rows), `pelajar-${localToday()}.xlsx`);
     showAlert('exportAlert', t('expDone').replace('{n}', rows.length), 'success', true);
   } catch (e) { showAlert('exportAlert', t('aServerFail'), 'danger', true); }
   finally { btn.disabled = false; }

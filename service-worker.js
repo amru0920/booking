@@ -1,13 +1,13 @@
 // Bila app.js / style.css berubah: naikkan nombor di sini DAN ?v= dalam index.html & APP_SHELL,
 // supaya HTML baru tak dipasangkan dengan JS/CSS lama dari cache.
-const CACHE_NAME = 'court-booking-v10';
+const CACHE_NAME = 'court-booking-v11';
 
 // Nota: jangan masukkan './index.html' — Cloudflare Pages 308-redirect ke './',
 // dan respons ter-redirect yang di-cache akan gagalkan navigasi PWA (ERR_FAILED).
 const APP_SHELL = [
   './',
-  './style.css?v=10',
-  './app.js?v=10',
+  './style.css?v=11',
+  './app.js?v=11',
   './manifest.json',
   './app-icon.svg',
   './apple-touch-icon.png',
