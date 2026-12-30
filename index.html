@@ -21,7 +21,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/svg+xml" href="app-icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=10">
       <style>
     :root {
       --navy:   #1A2B6D;
@@ -241,7 +241,7 @@
     /* ── ADMIN: full-width on laptop/desktop so the bookings table doesn't need horizontal scroll ── */
     @media (min-width:900px) {
       .app:has(#screenAdmin.active) { max-width:100%; box-shadow:none; }
-      .app:has(#screenAdmin.active) .card-wrap { max-width:1100px; margin:-24px auto 0; }
+      .app:has(#screenAdmin.active) .card-wrap { width:100%; max-width:1100px; margin:0 auto; }
       .app:has(#screenAdmin.active) .topbar { padding-left:calc((100% - 1100px) / 2 + 18px); padding-right:calc((100% - 1100px) / 2 + 18px); }
     }
 
@@ -471,13 +471,23 @@
         <div class="topbar-mark">AD</div>
         <div class="topbar-name" data-i18n="adminPanel">Admin Panel</div>
       </div>
-      <div class="lang-toggle-inner">
-        <button class="lang-opt active" data-lang="en" onclick="setLang('en')">EN</button>
-        <button class="lang-opt" data-lang="ms" onclick="setLang('ms')">BM</button>
+      <div class="topbar-extras">
+        <div class="lang-toggle-inner">
+          <button class="lang-opt active" data-lang="en" onclick="setLang('en')">EN</button>
+          <button class="lang-opt" data-lang="ms" onclick="setLang('ms')">BM</button>
+        </div>
+        <button class="adm-logout" onclick="doLogout()" data-i18n="btnAdminLogout">Log out</button>
       </div>
     </div>
     <div class="accent-bar"></div>
     <div class="card-wrap">
+      <div class="adm-maintabs" role="tablist">
+        <button class="adm-maintab active" role="tab" id="admTab-bookings" aria-controls="admPanel-bookings" aria-selected="true" data-tab="bookings" onclick="setAdminTab('bookings')" data-i18n="tabBookings">Bookings</button>
+        <button class="adm-maintab" role="tab" id="admTab-register" aria-controls="admPanel-register" aria-selected="false" data-tab="register" onclick="setAdminTab('register')" data-i18n="tabRegister">Register</button>
+        <button class="adm-maintab" role="tab" id="admTab-excel" aria-controls="admPanel-excel" aria-selected="false" data-tab="excel" onclick="setAdminTab('excel')" data-i18n="tabExcel">Excel</button>
+        <button class="adm-maintab" role="tab" id="admTab-password" aria-controls="admPanel-password" aria-selected="false" data-tab="password" onclick="setAdminTab('password')" data-i18n="tabPassword">Password</button>
+      </div>
+      <div class="adm-panel" id="admPanel-bookings" role="tabpanel" aria-labelledby="admTab-bookings">
       <div class="stat-grid">
         <div class="stat-card"><div class="stat-num" id="statTotal">0</div><div class="stat-lbl" data-i18n="statTotal">Total</div></div>
         <div class="stat-card"><div class="stat-num" id="statActive">0</div><div class="stat-lbl" data-i18n="statActive">Active</div></div>
@@ -509,6 +519,8 @@
         </div>
         <div id="adminRecentList"></div>
       </div>
+      </div>
+      <div class="adm-panel adm-narrow" id="admPanel-register" role="tabpanel" aria-labelledby="admTab-register" hidden>
       <div class="card">
         <div class="card-title" style="margin-bottom:10px;" data-i18n="addStudentTitle">Register Student</div>
         <div class="card-sub" data-i18n="addStudentSub">Add a new student email so they can log in and book courts.</div>
@@ -523,6 +535,8 @@
         </div>
         <button class="btn btn-primary" onclick="adminAddStudent()" data-i18n="btnAddStudent">Register Student</button>
       </div>
+      </div>
+      <div class="adm-panel" id="admPanel-excel" role="tabpanel" aria-labelledby="admTab-excel" hidden>
       <div class="card">
         <div class="adm-head">
           <div class="card-title" data-i18n="importTitle">Import students from Excel</div>
@@ -537,12 +551,20 @@
         <div id="importPreview"></div>
       </div>
       <div class="card">
+        <div class="card-title" style="margin-bottom:10px;" data-i18n="exportTitle">Export students to Excel</div>
+        <div class="card-sub" data-i18n="exportSub">Download every registered student.</div>
+        <div id="exportAlert" role="status"></div>
+        <button class="btn btn-secondary" onclick="exportStudents(this)" data-i18n="btnExport">Export all students</button>
+      </div>
+      </div>
+      <div class="adm-panel adm-narrow" id="admPanel-password" role="tabpanel" aria-labelledby="admTab-password" hidden>
+      <div class="card">
         <div class="card-title" style="margin-bottom:10px;" data-i18n="resetTitle">Reset Student Password</div>
         <div class="card-sub" data-i18n="resetSub">Enter student email to reset their password.</div>
         <div class="form-group"><input class="form-input" type="email" id="inResetEmail" data-i18n-ph="phResetEmail"></div>
         <button class="btn btn-secondary" onclick="adminResetPassword(document.getElementById('inResetEmail').value.trim())" data-i18n="btnReset">Reset Password</button>
       </div>
-      <button class="btn btn-danger" onclick="doLogout()" style="margin-top:8px;" data-i18n="btnAdminLogout">Log out Admin</button>
+      </div>
     </div>
   </section>
 
@@ -573,6 +595,6 @@
     <div id="modalActions" class="modal-actions"></div>
   </div>
 </div>
-<script src="app.js"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

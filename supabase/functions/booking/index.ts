@@ -437,6 +437,28 @@ Deno.serve(async (req) => {
       }
 
       // --------------------------------------------------
+      // adminExportStudents — semua pelajar (untuk fail Excel)
+      // Sengaja tak pulangkan ic & password_hash.
+      // --------------------------------------------------
+      case "adminExportStudents": {
+        if (body.adminUser !== Deno.env.get("ADMIN_USER") ||
+            body.adminPass !== Deno.env.get("ADMIN_PASS"))
+          return json({ success: false, error: "Akses admin ditolak." }, 403);
+
+        // Supabase hadkan baris setiap query (biasanya 1000), jadi baca halaman demi halaman
+        const students: Record<string, string | null>[] = [];
+        while (true) {
+          const { data, error } = await supabase
+            .from("students").select("email, nama, matric, kursus")
+            .order("email").range(students.length, students.length + 999);
+          if (error) return json({ success: false, error: "Gagal ambil senarai pelajar." });
+          if (!data.length) break;
+          students.push(...data);
+        }
+        return json({ success: true, students });
+      }
+
+      // --------------------------------------------------
       // adminReset — reset password student → NULL (first-login balik)
       // --------------------------------------------------
       case "adminReset": {

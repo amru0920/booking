@@ -89,9 +89,13 @@ const LANG = {
     impNoEmail:'No email', impBadEmail:'Not a valid @lumut.tvetmara.edu.my email', impNoName:'No name',
     impCancel:'Cancel', impConfirm:'Import {n} students', impProgress:'Importing... {d} of {n}',
     impDone:'{a} students added, {e} already registered.', impRetry:'Press import again to continue.',
+    exportTitle:'Export students to Excel',
+    exportSub:'Download every registered student: matric no., name, email and course. Passwords and IC numbers are not included.',
+    btnExport:'Export all students', expLoading:'Preparing file...', expDone:'{n} students exported.', expEmpty:'No students registered yet.',
     resetTitle:'Reset student password',
     resetSub:'When a student messages you about a forgotten password, enter their email here to reset it.',
-    phResetEmail:'student email', btnReset:'Reset password', btnAdminLogout:'Log out admin',
+    phResetEmail:'student email', btnReset:'Reset password', btnAdminLogout:'Log out',
+    tabBookings:'Bookings', tabRegister:'Register', tabExcel:'Excel', tabPassword:'Password',
     sumEmail:'Email', sumName:'Name', sumSport:'Sport', sumCourt:'Court', sumDate:'Date', sumSlot:'Slot',
     active:'Active', cancelled:'Cancelled', btnCancel:'Cancel',
     courtsAvailable:'courts available', free:'Free', noBookings:'No bookings found.',
@@ -172,9 +176,13 @@ const LANG = {
     impNoEmail:'Tiada email', impBadEmail:'Bukan email @lumut.tvetmara.edu.my yang sah', impNoName:'Tiada nama',
     impCancel:'Batal', impConfirm:'Import {n} pelajar', impProgress:'Sedang import... {d} daripada {n}',
     impDone:'{a} pelajar ditambah, {e} sudah berdaftar.', impRetry:'Tekan import sekali lagi untuk sambung.',
+    exportTitle:'Eksport pelajar ke Excel',
+    exportSub:'Muat turun semua pelajar berdaftar: no. matrik, nama, email dan kursus. Kata laluan dan IC tidak disertakan.',
+    btnExport:'Eksport semua pelajar', expLoading:'Menyediakan fail...', expDone:'{n} pelajar dieksport.', expEmpty:'Belum ada pelajar berdaftar.',
     resetTitle:'Reset kata laluan pelajar',
     resetSub:'Bila pelajar WhatsApp untuk lupa kata laluan, masukkan email mereka di sini untuk reset.',
-    phResetEmail:'email pelajar', btnReset:'Reset kata laluan', btnAdminLogout:'Log keluar admin',
+    phResetEmail:'email pelajar', btnReset:'Reset kata laluan', btnAdminLogout:'Log keluar',
+    tabBookings:'Tempahan', tabRegister:'Daftar', tabExcel:'Excel', tabPassword:'Kata laluan',
     sumEmail:'Email', sumName:'Nama', sumSport:'Sukan', sumCourt:'Court', sumDate:'Tarikh', sumSlot:'Slot',
     active:'Aktif', cancelled:'Dibatal', btnCancel:'Batal',
     courtsAvailable:'court tersedia', free:'Kosong', noBookings:'Tiada tempahan dijumpai.',
@@ -246,7 +254,7 @@ function applyLang() {
 let currentEmail=null, currentName=null, isAdmin=false;
 let selectedSport=null, selectedCourtId=null, selectedSlotId=null;
 let bookedSlots=[], studentBookings=[], adminBookings=[];
-let currentAdminTab='dashboard', currentStudentTab='book';
+let currentStudentTab='book';
 
 /* ───────── [API] ───────── */
 async function callApi(payload) {
@@ -531,7 +539,7 @@ async function doAdminLogin() {
     document.getElementById('userAvatar').textContent='AD';
     document.getElementById('userChipName').textContent='Admin';
     document.getElementById('userChip').style.display='flex';
-    showScreen('screenAdmin');
+    showScreen('screenAdmin'); setAdminTab('bookings');
     updateAdminStats(); renderAdminRecent();
   } catch(e) { showAlert('adminLoginAlert', t('aServerFail')); }
 }
@@ -542,7 +550,7 @@ function doLogout() {
   bookedSlots=[];studentBookings=[];adminBookings=[];
   const rb=document.getElementById('reminderBanner'); if(rb) rb.innerHTML='';
   document.getElementById('userChip').style.display='none';
-  clearAlert('importAlert'); clearImport();
+  clearAlert('importAlert'); clearAlert('exportAlert'); clearImport();
   resetLoginForm(); hideAdminLogin(); showScreen('screenLogin');
 }
 
@@ -877,6 +885,17 @@ function getAdminList() {
   return list;
 }
 
+/* Tab utama panel admin: bookings | register | excel | password */
+function setAdminTab(tab) {
+  document.querySelectorAll('.adm-maintab').forEach(b => {
+    const on = b.dataset.tab === tab;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on);
+  });
+  document.querySelectorAll('.adm-panel').forEach(p => { p.hidden = p.id !== 'admPanel-' + tab; });
+  window.scrollTo(0, 0);
+}
+
 function setAdminView(v) {
   adminView = v;
   document.querySelectorAll('.adm-tab').forEach(b => b.classList.toggle('active', b.dataset.view === v));
@@ -1154,15 +1173,15 @@ function renderImportPreview() {
     bad.length ? t('impBadCount').replace('{n}', bad.length) : '',
     dup ? t('impDupCount').replace('{n}', dup) : ''
   ].filter(Boolean).join(' · ')}</span></div>`;
+  html += `<div class="btn-row imp-actions">
+    <button class="btn btn-secondary" onclick="clearAlert('importAlert');clearImport()">${t('impCancel')}</button>
+    ${valid.length ? `<button class="btn btn-primary" onclick="importStudents()">${t('impConfirm').replace('{n}', valid.length)}</button>` : ''}
+  </div>`;
   if (valid.length) html += table([t('sumEmail'), t('sumName')],
     valid.slice(0, IMPORT_PREVIEW_ROWS).map(s => `<tr><td>${esc(s.email)}</td><td>${esc(s.nama)}</td></tr>`)) + more(valid.length - IMPORT_PREVIEW_ROWS);
   if (bad.length) html += `<details class="adm-group imp-bad"><summary>${t('impBadTitle').replace('{n}', bad.length)}</summary>` +
     table([t('impRow'), t('impValue'), t('impReason')],
       bad.map(b => `<tr><td>${esc(b.where)}</td><td>${esc(b.email)}</td><td>${t(b.reason)}</td></tr>`)) + `</details>`;
-  html += `<div class="btn-row">
-    <button class="btn btn-secondary" onclick="clearAlert('importAlert');clearImport()">${t('impCancel')}</button>
-    ${valid.length ? `<button class="btn btn-primary" onclick="importStudents()">${t('impConfirm').replace('{n}', valid.length)}</button>` : ''}
-  </div>`;
   el.innerHTML = html;
   setImportBusy(importBusy);
 }
@@ -1204,6 +1223,30 @@ async function downloadImportTemplate() {
     XLSX.utils.book_append_sheet(wb, ws, 'Pelajar');
     XLSX.writeFile(wb, 'templat-pelajar.xlsx');
   } catch (e) { showAlert('importAlert', t('aServerFail')); }
+}
+
+/* ───────── [ADMIN] EKSPORT PELAJAR ─────────
+   Nama sheet & tajuk lajur sepadan dengan import di sistem semak email pelajar. */
+async function exportStudents(btn) {
+  const u = document.getElementById('inAdminUser').value.trim(), p = document.getElementById('inAdminPass').value;
+  btn.disabled = true;
+  showAlert('exportAlert', t('expLoading'), 'info', true);
+  try {
+    const [data] = await Promise.all([callApi({ action: 'adminExportStudents', adminUser: u, adminPass: p }), loadXlsx()]);
+    if (!data.success) { showAlert('exportAlert', esc(data.error || t('aServerFail')), 'danger', true); return; }
+    if (!data.students.length) { showAlert('exportAlert', t('expEmpty'), 'warning'); return; }
+    const rows = data.students.map(s => {
+      const ps = parseStudent(s.email);   // rekod lama mungkin tiada matrik/kursus
+      return [String(s.matric || ps.matric || '').toUpperCase(), s.nama, s.email, String(s.kursus || ps.course || '').toUpperCase()];
+    });
+    const ws = XLSX.utils.aoa_to_sheet([['No. Matrik', 'Nama', 'Email', 'Kursus'], ...rows]);
+    ws['!cols'] = [{ wch: 14 }, { wch: 40 }, { wch: 40 }, { wch: 10 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Pelajar');
+    XLSX.writeFile(wb, `pelajar-${localToday()}.xlsx`);
+    showAlert('exportAlert', t('expDone').replace('{n}', rows.length), 'success', true);
+  } catch (e) { showAlert('exportAlert', t('aServerFail'), 'danger', true); }
+  finally { btn.disabled = false; }
 }
 
 async function adminResetPassword(email) {

@@ -548,3 +548,15 @@ input[type="date"].form-input { -webkit-appearance: none; appearance: none; }
 .imp-bad { margin:12px 0; }
 .imp-bad .imp-table { margin:0; border-top:1px solid var(--border,#E2E5EF); }
 #importPreview button:disabled { opacity:.55; cursor:default; }
+
+/* Tab utama panel admin */
+#screenAdmin .card-wrap { margin-top:0; }
+.adm-maintabs { display:flex; gap:4px; padding:4px; margin-bottom:16px; background:#fff; border:1px solid var(--border,#E2E5EF); border-radius:12px; }
+.adm-maintab { flex:1 1 auto; min-height:44px; padding:8px 6px; border:none; border-radius:9px; background:transparent; font:600 13px var(--font-body,'Inter',sans-serif); color:var(--grey,#5A5F7A); cursor:pointer; white-space:nowrap; }
+.adm-maintab:hover { color:var(--navy,#1A2B6D); }
+.adm-maintab.active { background:var(--navy,#1A2B6D); color:#fff; }
+.adm-panel[hidden] { display:none; }
+.adm-narrow { max-width:640px; margin:0 auto; }
+.adm-logout { border:none; border-radius:8px; padding:7px 11px; background:rgba(255,255,255,.12); color:#fff; font:600 12px var(--font-body,'Inter',sans-serif); cursor:pointer; white-space:nowrap; }
+.adm-logout:hover { background:rgba(255,255,255,.22); }
+.imp-actions { margin-bottom:12px; }
