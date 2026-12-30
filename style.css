@@ -560,3 +560,7 @@ input[type="date"].form-input { -webkit-appearance: none; appearance: none; }
 .adm-logout { border:none; border-radius:8px; padding:7px 11px; background:rgba(255,255,255,.12); color:#fff; font:600 12px var(--font-body,'Inter',sans-serif); cursor:pointer; white-space:nowrap; }
 .adm-logout:hover { background:rgba(255,255,255,.22); }
 .imp-actions { margin-bottom:12px; }
+
+/* Amaran selepas eksport */
+.exp-list { margin:6px 0 0; padding-left:18px; max-height:220px; overflow:auto; font-weight:400; }
+.exp-list li { margin-bottom:4px; overflow-wrap:anywhere; }

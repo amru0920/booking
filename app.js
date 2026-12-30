@@ -91,7 +91,10 @@ const LANG = {
     impDone:'{a} students added, {e} already registered.', impRetry:'Press import again to continue.',
     exportTitle:'Export students to Excel',
     exportSub:'Download every registered student: matric no., name and email, in the same layout as the student email system template. Passwords and IC numbers are not included.',
-    btnExport:'Export all students', expLoading:'Preparing file...', expDone:'{n} students exported.', expEmpty:'No students registered yet.',
+    btnExport:'Export all students', expLoading:'Preparing file...', expDone:'{n} exported ({s} students, {f} staff).',
+    expDupTitle:'Repeated matric numbers', expDupNote:'The import keeps only the first row for each number. Please correct these first.',
+    expBadTitle:'Rows to check', expBadMatric:'Matric no. is not valid, import will reject it', expBadEmail:'Email is not valid, import will reject it',
+    expNoName:'No name, import will reject it', expShortName:'Name has only one word, full name needed', expEmpty:'No students registered yet.',
     resetTitle:'Reset student password',
     resetSub:'When a student messages you about a forgotten password, enter their email here to reset it.',
     phResetEmail:'student email', btnReset:'Reset password', btnAdminLogout:'Log out',
@@ -178,7 +181,10 @@ const LANG = {
     impDone:'{a} pelajar ditambah, {e} sudah berdaftar.', impRetry:'Tekan import sekali lagi untuk sambung.',
     exportTitle:'Eksport pelajar ke Excel',
     exportSub:'Muat turun semua pelajar berdaftar: no. matrik, nama dan email, ikut format templat sistem email pelajar. Kata laluan dan IC tidak disertakan.',
-    btnExport:'Eksport semua pelajar', expLoading:'Menyediakan fail...', expDone:'{n} pelajar dieksport.', expEmpty:'Belum ada pelajar berdaftar.',
+    btnExport:'Eksport semua pelajar', expLoading:'Menyediakan fail...', expDone:'{n} dieksport ({s} pelajar, {f} staf).',
+    expDupTitle:'No. matrik berulang', expDupNote:'Import hanya simpan baris pertama bagi setiap nombor. Sila betulkan dahulu.',
+    expBadTitle:'Baris yang perlu disemak', expBadMatric:'No. matrik tidak sah, import akan tolak', expBadEmail:'Email tidak sah, import akan tolak',
+    expNoName:'Tiada nama, import akan tolak', expShortName:'Nama hanya satu perkataan, perlu nama penuh', expEmpty:'Belum ada pelajar berdaftar.',
     resetTitle:'Reset kata laluan pelajar',
     resetSub:'Bila pelajar WhatsApp untuk lupa kata laluan, masukkan email mereka di sini untuk reset.',
     phResetEmail:'email pelajar', btnReset:'Reset kata laluan', btnAdminLogout:'Log keluar',
@@ -1269,6 +1275,43 @@ function downloadXlsx(bytes, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+const EXPORT_STAFF = 'STAF';
+const EXPORT_SKIP = ['12345.dfd@lumut.tvetmara.edu.my', '123456.dfd@lumut.tvetmara.edu.my'];   // akaun ujian
+
+/* Peraturan sama dengan import Semak Email: matrik tanpa nombor = staf (dikenali melalui email) */
+function prepareExport(students) {
+  const rows = [], bad = [], byMatric = new Map();
+  students.forEach(s => {
+    const email = String(s.email || '').trim().toLowerCase();
+    if (EXPORT_SKIP.includes(email)) return;
+    const nama = String(s.nama || '').replace(/\s+/g, ' ').trim();
+    // rekod lama mungkin tiada matrik — ambil dari email
+    let matric = String(s.matric || '').trim().toUpperCase() || parseStudent(email).matric.toUpperCase();
+    if (!/\d/.test(matric)) matric = EXPORT_STAFF;
+    const staff = matric === EXPORT_STAFF;
+    rows.push([matric, nama, email]);
+    if (!staff) byMatric.set(matric, [...(byMatric.get(matric) || []), email]);
+    const issues = [];
+    if (!staff && !/^[A-Z0-9]{4,20}$/.test(matric)) issues.push('expBadMatric');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) issues.push('expBadEmail');
+    if (!nama) issues.push('expNoName');
+    else if (!nama.includes(' ')) issues.push('expShortName');
+    if (issues.length) bad.push({ matric, email: email || nama, issues });
+  });
+  const dups = [...byMatric].filter(([, emails]) => emails.length > 1);
+  return { rows, bad, dups, staffCount: rows.filter(r => r[0] === EXPORT_STAFF).length };
+}
+
+function exportWarnings({ dups, bad }) {
+  const list = items => `<ul class="exp-list">${items.map(i => `<li>${i}</li>`).join('')}</ul>`;
+  let html = '';
+  if (dups.length) html += `<div class="alert alert-warning"><strong>${t('expDupTitle')} (${dups.length})</strong><br>${t('expDupNote')}` +
+    list(dups.map(([m, emails]) => `<strong>${esc(m)}</strong>: ${emails.map(esc).join(', ')}`)) + '</div>';
+  if (bad.length) html += `<div class="alert alert-warning"><strong>${t('expBadTitle')} (${bad.length})</strong>` +
+    list(bad.map(b => `<strong>${esc(b.matric)}</strong> · ${esc(b.email)}: ${b.issues.map(t).join('; ')}`)) + '</div>';
+  return html;
+}
+
 async function exportStudents(btn) {
   const u = document.getElementById('inAdminUser').value.trim(), p = document.getElementById('inAdminPass').value;
   btn.disabled = true;
@@ -1277,10 +1320,11 @@ async function exportStudents(btn) {
     const [data] = await Promise.all([callApi({ action: 'adminExportStudents', adminUser: u, adminPass: p }), loadXlsx()]);
     if (!data.success) { showAlert('exportAlert', esc(data.error || t('aServerFail')), 'danger', true); return; }
     if (!data.students.length) { showAlert('exportAlert', t('expEmpty'), 'warning'); return; }
-    // rekod lama mungkin tiada matrik — ambil dari email
-    const rows = data.students.map(s => [String(s.matric || parseStudent(s.email).matric).toUpperCase(), s.nama, s.email]);
+    const out = prepareExport(data.students), rows = out.rows;
+    if (!rows.length) { showAlert('exportAlert', t('expEmpty'), 'warning'); return; }
     downloadXlsx(buildStudentXlsx(rows), `pelajar-${localToday()}.xlsx`);
-    showAlert('exportAlert', t('expDone').replace('{n}', rows.length), 'success', true);
+    showAlert('exportAlert', t('expDone').replace('{n}', rows.length).replace('{s}', rows.length - out.staffCount).replace('{f}', out.staffCount), 'success', true);
+    document.getElementById('exportAlert').insertAdjacentHTML('beforeend', exportWarnings(out));
   } catch (e) { showAlert('exportAlert', t('aServerFail'), 'danger', true); }
   finally { btn.disabled = false; }
 }
