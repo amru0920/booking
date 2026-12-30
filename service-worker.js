@@ -1,4 +1,4 @@
-const CACHE_NAME = 'court-booking-v7';
+const CACHE_NAME = 'court-booking-v8';
 
 // Nota: jangan masukkan './index.html' — Cloudflare Pages 308-redirect ke './',
 // dan respons ter-redirect yang di-cache akan gagalkan navigasi PWA (ERR_FAILED).

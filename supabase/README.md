@@ -58,6 +58,12 @@ ADMIN_PASS = <password kuat — JANGAN guna 12345>
 
 ## LANGKAH 4 — Import pelajar
 
+**Cara A (panel admin, paling senang):**
+Log masuk admin → **Import pelajar dari Excel** → pilih fail → semak → Import.
+Fail perlu ada lajur `email` dan `nama`. Email sedia ada dilangkau.
+
+**Cara B (dashboard):**
+
 Dari IT: dapatkan CSV pelajar (column: `email, nama, matric, ic, kursus`).
 Table Editor → `students` → Import → upload CSV.
 Biar `password_hash` kosong (sistem isi sendiri lepas student set password).

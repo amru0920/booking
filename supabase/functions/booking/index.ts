@@ -14,6 +14,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 // ---- Config ----
 const ALLOWED_DOMAIN = "@lumut.tvetmara.edu.my"; // guard email institut
 const DEFAULT_MIN_PASS = 6;
+const IMPORT_MAX_ROWS = 500; // had pelajar setiap panggilan adminImportStudents
 
 const supabase = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -395,6 +396,44 @@ Deno.serve(async (req) => {
           return json({ success: false, error: "Gagal daftar pelajar." });
         }
         return json({ success: true, student: data });
+      }
+
+      // --------------------------------------------------
+      // adminImportStudents — daftar ramai pelajar sekali gus (dari Excel)
+      // body.students = [{ email, nama }]. Email sedia ada DILANGKAU,
+      // jadi nama & password pelajar lama tak berubah.
+      // --------------------------------------------------
+      case "adminImportStudents": {
+        if (body.adminUser !== Deno.env.get("ADMIN_USER") ||
+            body.adminPass !== Deno.env.get("ADMIN_PASS"))
+          return json({ success: false, error: "Akses admin ditolak." }, 403);
+
+        const input = body.students;
+        if (!Array.isArray(input) || input.length === 0)
+          return json({ success: false, error: "Tiada pelajar untuk diimport." });
+        if (input.length > IMPORT_MAX_ROWS)
+          return json({ success: false, error: `Maksimum ${IMPORT_MAX_ROWS} pelajar setiap kali.` });
+
+        const rows = new Map<string, Record<string, string | null>>();
+        for (const item of input) {
+          const email = cleanEmail(String(item?.email ?? ""));
+          const nama = String(item?.nama ?? "").trim();
+          const local = email.endsWith(ALLOWED_DOMAIN) ? email.slice(0, -ALLOWED_DOMAIN.length) : "";
+          if (!/^[a-z0-9][a-z0-9._-]*$/.test(local) || !nama)
+            return json({ success: false, error: `Data tidak sah: ${email || nama || "baris kosong"}` });
+          const [matric, kursus] = local.split(".");
+          rows.set(email, { email, nama, ic: "", matric: matric || null, kursus: kursus || null });
+        }
+
+        // ignoreDuplicates → ON CONFLICT DO NOTHING; select pulangkan yang baru masuk sahaja
+        const { data, error } = await supabase
+          .from("students")
+          .upsert([...rows.values()], { onConflict: "email", ignoreDuplicates: true })
+          .select("id");
+
+        if (error) return json({ success: false, error: "Gagal import pelajar." });
+        const added = data?.length ?? 0;
+        return json({ success: true, added, existing: rows.size - added });
       }
 
       // --------------------------------------------------

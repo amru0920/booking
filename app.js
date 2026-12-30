@@ -77,6 +77,18 @@ const LANG = {
     btnAddStudent:'Register student', aEnterName:'Please enter the student\'s name.',
     aRegistering:'Registering...', studentAdded:'Student registered! They can now log in with their email to set a password.',
     addStudentFail:'Failed to register student.',
+    importTitle:'Import students from Excel',
+    importSub:'Add many students at once. The file needs an "email" column and a "nama" (name) column. Students already registered are skipped and keep their password.',
+    lblImportFile:'Excel file (.xlsx, .xls or .csv)', btnTemplate:'Download template',
+    impReading:'Reading file...', impReadFail:'Could not read this file. Make sure it is an Excel or CSV file without a password.',
+    impNoHeader:'No "email" and "nama" columns found. Check the heading row, or use the template.',
+    impEmpty:'No students found under the headings.',
+    impReady:'{n} students ready to import', impBadCount:'{n} rows with problems', impDupCount:'{n} repeated emails skipped',
+    impMore:'and {n} more', impBadTitle:'Rows that will not be imported ({n})',
+    impRow:'Row', impValue:'Data', impReason:'Problem',
+    impNoEmail:'No email', impBadEmail:'Not a valid @lumut.tvetmara.edu.my email', impNoName:'No name',
+    impCancel:'Cancel', impConfirm:'Import {n} students', impProgress:'Importing... {d} of {n}',
+    impDone:'{a} students added, {e} already registered.', impRetry:'Press import again to continue.',
     resetTitle:'Reset student password',
     resetSub:'When a student messages you about a forgotten password, enter their email here to reset it.',
     phResetEmail:'student email', btnReset:'Reset password', btnAdminLogout:'Log out admin',
@@ -148,6 +160,18 @@ const LANG = {
     btnAddStudent:'Daftar pelajar', aEnterName:'Sila masukkan nama pelajar.',
     aRegistering:'Mendaftar...', studentAdded:'Pelajar berjaya didaftar! Mereka boleh log masuk dengan email untuk tetapkan kata laluan.',
     addStudentFail:'Gagal mendaftar pelajar.',
+    importTitle:'Import pelajar dari Excel',
+    importSub:'Tambah ramai pelajar sekali gus. Fail perlu ada lajur "email" dan "nama". Pelajar yang sudah berdaftar akan dilangkau dan kata laluan mereka kekal.',
+    lblImportFile:'Fail Excel (.xlsx, .xls atau .csv)', btnTemplate:'Muat turun templat',
+    impReading:'Membaca fail...', impReadFail:'Fail ini tidak dapat dibaca. Pastikan ia fail Excel atau CSV tanpa kata laluan.',
+    impNoHeader:'Lajur "email" dan "nama" tidak dijumpai. Semak baris tajuk, atau guna templat.',
+    impEmpty:'Tiada pelajar dijumpai di bawah baris tajuk.',
+    impReady:'{n} pelajar sedia untuk diimport', impBadCount:'{n} baris bermasalah', impDupCount:'{n} email berulang dilangkau',
+    impMore:'dan {n} lagi', impBadTitle:'Baris yang tidak akan diimport ({n})',
+    impRow:'Baris', impValue:'Data', impReason:'Masalah',
+    impNoEmail:'Tiada email', impBadEmail:'Bukan email @lumut.tvetmara.edu.my yang sah', impNoName:'Tiada nama',
+    impCancel:'Batal', impConfirm:'Import {n} pelajar', impProgress:'Sedang import... {d} daripada {n}',
+    impDone:'{a} pelajar ditambah, {e} sudah berdaftar.', impRetry:'Tekan import sekali lagi untuk sambung.',
     resetTitle:'Reset kata laluan pelajar',
     resetSub:'Bila pelajar WhatsApp untuk lupa kata laluan, masukkan email mereka di sini untuk reset.',
     phResetEmail:'email pelajar', btnReset:'Reset kata laluan', btnAdminLogout:'Log keluar admin',
@@ -214,7 +238,7 @@ function applyLang() {
       document.getElementById('scheduleCard').style.display !== 'none') loadSchedule();
   if (currentStudentTab === 'history' && document.getElementById('historyCard') &&
       document.getElementById('historyCard').style.display !== 'none') renderStudentHistory();
-  if (isAdmin) renderAdminRecent();
+  if (isAdmin) { renderAdminRecent(); renderImportPreview(); }
   if (currentEmail) renderReminder();
 }
 
@@ -518,6 +542,7 @@ function doLogout() {
   bookedSlots=[];studentBookings=[];adminBookings=[];
   const rb=document.getElementById('reminderBanner'); if(rb) rb.innerHTML='';
   document.getElementById('userChip').style.display='none';
+  clearAlert('importAlert'); clearImport();
   resetLoginForm(); hideAdminLogin(); showScreen('screenLogin');
 }
 
@@ -1016,6 +1041,169 @@ async function adminAddStudent() {
       showAlert('addStudentAlert', data.error || t('addStudentFail'));
     }
   } catch(e) { showAlert('addStudentAlert', t('aServerFail')); }
+}
+
+/* ───────── [ADMIN] IMPORT PELAJAR DARI EXCEL ─────────
+   Fail dibaca dalam browser (SheetJS, dimuat hanya bila perlu). Hanya email + nama
+   dihantar ke backend, selepas admin semak pratonton. */
+const STUDENT_DOMAIN = '@lumut.tvetmara.edu.my';
+const IMPORT_BATCH = 200;          // mesti <= IMPORT_MAX_ROWS di backend
+const IMPORT_PREVIEW_ROWS = 10;
+const IMPORT_EMAIL_HEADERS = ['email','emel','emailpelajar','emelpelajar','studentemail','alamatemail','alamatemel','emailaddress'];
+const IMPORT_NAME_HEADERS  = ['nama','namapelajar','namapenuh','name','fullname','studentname'];
+let importData = null;             // { valid:[{email,nama}], bad:[{where,email,reason}], dup:n }
+let importBusy = false;
+let _xlsxPromise = null;
+
+function loadXlsx() {
+  if (window.XLSX) return Promise.resolve();
+  if (!_xlsxPromise) _xlsxPromise = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'vendor/xlsx.full.min.js';
+    s.onload = resolve;
+    s.onerror = () => { _xlsxPromise = null; s.remove(); reject(new Error('xlsx')); };
+    document.head.appendChild(s);
+  });
+  return _xlsxPromise;
+}
+
+/* Cari baris tajuk (ada lajur email DAN nama) dalam 20 baris pertama */
+function findImportHeader(rows) {
+  const norm = v => String(v).toLowerCase().replace(/[^a-z]/g, '');
+  for (let i = 0; i < Math.min(rows.length, 20); i++) {
+    const cells = rows[i].map(norm);
+    const nameCol = cells.findIndex(c => IMPORT_NAME_HEADERS.includes(c));
+    const emailCols = cells.map((c, j) => IMPORT_EMAIL_HEADERS.includes(c) ? j : -1).filter(j => j >= 0);
+    if (nameCol < 0 || !emailCols.length) continue;
+    // Kalau ada lebih satu lajur email (peribadi + pelajar), pilih yang paling banyak email institut
+    const score = j => rows.filter(r => String(r[j]).toLowerCase().includes(STUDENT_DOMAIN)).length;
+    const emailCol = emailCols.reduce((best, j) => score(j) > score(best) ? j : best);
+    return { row: i, emailCol, nameCol };
+  }
+  return null;
+}
+
+/* Workbook → senarai sah / bermasalah. Semua sheet yang ada lajur email + nama dibaca. */
+function parseStudentWorkbook(wb) {
+  const valid = [], bad = [], seen = new Set();
+  let dup = 0, found = false;
+  wb.SheetNames.forEach(name => {
+    const ws = wb.Sheets[name];
+    if (!ws || !ws['!ref']) return;
+    const firstRow = XLSX.utils.decode_range(ws['!ref']).s.r + 1;
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', blankrows: true });
+    const h = findImportHeader(rows);
+    if (!h) return;
+    found = true;
+    for (let i = h.row + 1; i < rows.length; i++) {
+      const email = String(rows[i][h.emailCol] ?? '').trim().toLowerCase();
+      const nama = String(rows[i][h.nameCol] ?? '').replace(/\s+/g, ' ').trim();
+      if (!email && !nama) continue;
+      const where = (wb.SheetNames.length > 1 ? name + ' · ' : '') + (firstRow + i);
+      const local = email.endsWith(STUDENT_DOMAIN) ? email.slice(0, -STUDENT_DOMAIN.length) : '';
+      let reason = null;
+      if (!email) reason = 'impNoEmail';
+      else if (!/^[a-z0-9][a-z0-9._-]*$/.test(local)) reason = 'impBadEmail';
+      else if (!nama) reason = 'impNoName';
+      if (reason) { bad.push({ where, email: email || nama, reason }); continue; }
+      if (seen.has(email)) { dup++; continue; }
+      seen.add(email);
+      valid.push({ email, nama });
+    }
+  });
+  return found ? { valid, bad, dup } : null;
+}
+
+function clearImport() {
+  importData = null;
+  const f = document.getElementById('inImportFile'); if (f) f.value = '';
+  renderImportPreview();
+}
+
+async function handleImportFile(input) {
+  const file = input.files && input.files[0];
+  clearAlert('importAlert');
+  importData = null; renderImportPreview();
+  if (!file) return;
+  showAlert('importAlert', t('impReading'), 'info', true);
+  try {
+    await loadXlsx();
+    const wb = /\.csv$/i.test(file.name)
+      ? XLSX.read(await file.text(), { type: 'string', raw: true })
+      : XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    if (input.files[0] !== file) return;   // admin dah tukar fail
+    const parsed = parseStudentWorkbook(wb);
+    if (!parsed) { showAlert('importAlert', t('impNoHeader'), 'danger', true); input.value = ''; return; }
+    if (!parsed.valid.length && !parsed.bad.length) { showAlert('importAlert', t('impEmpty'), 'warning', true); input.value = ''; return; }
+    clearAlert('importAlert');
+    importData = parsed;
+    renderImportPreview();
+  } catch (e) {
+    showAlert('importAlert', t('impReadFail'), 'danger', true);
+    input.value = '';
+  }
+}
+
+function renderImportPreview() {
+  const el = document.getElementById('importPreview'); if (!el) return;
+  if (!importData) { el.innerHTML = ''; return; }
+  const { valid, bad, dup } = importData;
+  const more = n => n > 0 ? `<div class="adm-muted imp-more">${t('impMore').replace('{n}', n)}</div>` : '';
+  const table = (head, rows) => `<div class="imp-table"><table class="data-table"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+  let html = `<div class="adm-daysum"><strong>${t('impReady').replace('{n}', valid.length)}</strong><span>${[
+    bad.length ? t('impBadCount').replace('{n}', bad.length) : '',
+    dup ? t('impDupCount').replace('{n}', dup) : ''
+  ].filter(Boolean).join(' · ')}</span></div>`;
+  if (valid.length) html += table([t('sumEmail'), t('sumName')],
+    valid.slice(0, IMPORT_PREVIEW_ROWS).map(s => `<tr><td>${esc(s.email)}</td><td>${esc(s.nama)}</td></tr>`)) + more(valid.length - IMPORT_PREVIEW_ROWS);
+  if (bad.length) html += `<details class="adm-group imp-bad"><summary>${t('impBadTitle').replace('{n}', bad.length)}</summary>` +
+    table([t('impRow'), t('impValue'), t('impReason')],
+      bad.map(b => `<tr><td>${esc(b.where)}</td><td>${esc(b.email)}</td><td>${t(b.reason)}</td></tr>`)) + `</details>`;
+  html += `<div class="btn-row">
+    <button class="btn btn-secondary" onclick="clearAlert('importAlert');clearImport()">${t('impCancel')}</button>
+    ${valid.length ? `<button class="btn btn-primary" onclick="importStudents()">${t('impConfirm').replace('{n}', valid.length)}</button>` : ''}
+  </div>`;
+  el.innerHTML = html;
+  setImportBusy(importBusy);
+}
+
+function setImportBusy(busy) {
+  importBusy = busy;
+  document.querySelectorAll('#importPreview button, #inImportFile').forEach(b => { b.disabled = busy; });
+}
+
+async function importStudents() {
+  if (importBusy || !importData || !importData.valid.length) return;
+  const list = importData.valid;
+  const u = document.getElementById('inAdminUser').value.trim(), p = document.getElementById('inAdminPass').value;
+  let added = 0, existing = 0, done = 0;
+  const summary = () => t('impDone').replace('{a}', added).replace('{e}', existing);
+  setImportBusy(true);
+  try {
+    while (done < list.length) {
+      showAlert('importAlert', t('impProgress').replace('{d}', done).replace('{n}', list.length), 'info', true);
+      const batch = list.slice(done, done + IMPORT_BATCH);
+      const data = await callApi({ action: 'adminImportStudents', adminUser: u, adminPass: p, students: batch });
+      if (!data.success) throw Object.assign(new Error(), { userMsg: data.error });
+      added += data.added; existing += data.existing; done += batch.length;
+    }
+    showAlert('importAlert', summary(), 'success', true);
+    clearImport();
+  } catch (e) {
+    // Selamat diulang: email yang sudah masuk akan dilangkau
+    showAlert('importAlert', `${esc(e.userMsg || t('aServerFail'))}<br>${summary()} ${t('impRetry')}`, 'danger', true);
+  } finally { setImportBusy(false); }
+}
+
+async function downloadImportTemplate() {
+  try {
+    await loadXlsx();
+    const ws = XLSX.utils.aoa_to_sheet([['email', 'nama']]);
+    ws['!cols'] = [{ wch: 40 }, { wch: 40 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Pelajar');
+    XLSX.writeFile(wb, 'templat-pelajar.xlsx');
+  } catch (e) { showAlert('importAlert', t('aServerFail')); }
 }
 
 async function adminResetPassword(email) {

@@ -540,3 +540,11 @@ input[type="date"].form-input { -webkit-appearance: none; appearance: none; }
 .reminder-actions a { text-decoration:none; display:inline-flex; align-items:center; }
 .modal-actions { display:flex; flex-direction:column; gap:8px; }
 .modal-actions a.btn { text-decoration:none; text-align:center; display:block; }
+
+/* Import pelajar dari Excel */
+.imp-table { overflow:auto; max-height:320px; margin-bottom:8px; }
+.imp-table td { overflow-wrap:anywhere; }
+.imp-more { margin-bottom:12px; }
+.imp-bad { margin:12px 0; }
+.imp-bad .imp-table { margin:0; border-top:1px solid var(--border,#E2E5EF); }
+#importPreview button:disabled { opacity:.55; cursor:default; }
