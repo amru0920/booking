@@ -78,9 +78,9 @@ const LANG = {
     aRegistering:'Registering...', studentAdded:'Student registered! They can now log in with their email to set a password.',
     addStudentFail:'Failed to register student.',
     addAdminTitle:'Add admin', addAdminSub:'The new admin gets full access to this panel, including adding other admins. Give them the username and password yourself.',
-    phNewAdminUser:'e.g. ahmad', phNewAdminPass:'Minimum 8 characters', btnAddAdmin:'Add admin',
+    phNewAdminUser:'e.g. ahmad', phNewAdminPass:'Minimum 5 characters', btnAddAdmin:'Add admin',
     aAdminUserBad:'Username must be 3–30 characters: letters, numbers, dot, - or _ only.',
-    aAdminPassMin:'Admin password must be at least 8 characters.', aAdminTaken:'This username is already in use.',
+    aAdminPassMin:'Admin password must be at least 5 characters.', aAdminTaken:'This username is already in use.',
     adminAdded:'Admin <strong>{u}</strong> added. They can log in now.', addAdminFail:'Failed to add admin.',
     tabAdmins:'Admin', adminListTitle:'Admin list', adminListSub:'Everyone who can open this panel. If an admin forgets their password, reset it here and give them the new one.',
     admMain:'Main', admYou:'You', admMainNote:'Password is changed in Supabase secrets', admAddedBy:'Added by {u}',
@@ -179,9 +179,9 @@ const LANG = {
     aRegistering:'Mendaftar...', studentAdded:'Pelajar berjaya didaftar! Mereka boleh log masuk dengan email untuk tetapkan kata laluan.',
     addStudentFail:'Gagal mendaftar pelajar.',
     addAdminTitle:'Tambah admin', addAdminSub:'Admin baru dapat akses penuh ke panel ini, termasuk menambah admin lain. Beritahu mereka sendiri nama pengguna dan kata laluan ini.',
-    phNewAdminUser:'cth: ahmad', phNewAdminPass:'Minimum 8 aksara', btnAddAdmin:'Tambah admin',
+    phNewAdminUser:'cth: ahmad', phNewAdminPass:'Minimum 5 aksara', btnAddAdmin:'Tambah admin',
     aAdminUserBad:'Nama pengguna mesti 3–30 aksara: huruf, nombor, titik, - atau _ sahaja.',
-    aAdminPassMin:'Kata laluan admin minimum 8 aksara.', aAdminTaken:'Nama pengguna ini sudah digunakan.',
+    aAdminPassMin:'Kata laluan admin minimum 5 aksara.', aAdminTaken:'Nama pengguna ini sudah digunakan.',
     adminAdded:'Admin <strong>{u}</strong> berjaya ditambah. Mereka boleh log masuk sekarang.', addAdminFail:'Gagal menambah admin.',
     tabAdmins:'Admin', adminListTitle:'Senarai admin', adminListSub:'Semua yang boleh buka panel ini. Kalau admin terlupa kata laluan, reset di sini dan beritahu mereka kata laluan baru.',
     admMain:'Utama', admYou:'Anda', admMainNote:'Kata laluan ditukar di secrets Supabase', admAddedBy:'Ditambah oleh {u}',
@@ -1103,6 +1103,7 @@ async function adminAddStudent() {
 }
 
 /* Peraturan nama pengguna & panjang kata laluan mesti sama dengan backend (adminAddAdmin, adminResetAdmin) */
+const ADMIN_MIN_PASS = 5;
 const ADMIN_ERR = { BAD_USERNAME: 'aAdminUserBad', SHORT_PASS: 'aAdminPassMin', USERNAME_TAKEN: 'aAdminTaken', ADMIN_NOT_FOUND: 'aAdminNotFound' };
 const adminErr = (data, fallback) => ADMIN_ERR[data.code] ? t(ADMIN_ERR[data.code]) : esc(data.error || t(fallback));
 const adminCreds = () => ({ adminUser: document.getElementById('inAdminUser').value.trim(), adminPass: document.getElementById('inAdminPass').value });
@@ -1114,7 +1115,7 @@ async function adminAddAdmin(btn) {
   const password = document.getElementById('inNewAdminPass').value;
   const warn = key => showAlert('addAdminAlert', t(key), 'warning');
   if (!/^[a-z0-9._-]{3,30}$/.test(username)) return warn('aAdminUserBad');
-  if (password.length < 8) return warn('aAdminPassMin');
+  if (password.length < ADMIN_MIN_PASS) return warn('aAdminPassMin');
   if (password !== document.getElementById('inNewAdminPass2').value) return warn('aPassMismatch');
 
   btn.disabled = true;
@@ -1186,7 +1187,7 @@ function toggleAdminReset(btn) {
 
 async function adminSaveReset(btn) {
   const username = adminRowUser(btn), password = document.getElementById('inResetAdminPass').value;
-  if (password.length < 8) return showAlert('adminListAlert', t('aAdminPassMin'), 'warning');
+  if (password.length < ADMIN_MIN_PASS) return showAlert('adminListAlert', t('aAdminPassMin'), 'warning');
   if (password !== document.getElementById('inResetAdminPass2').value) return showAlert('adminListAlert', t('aPassMismatch'), 'warning');
   btn.disabled = true;
   try {

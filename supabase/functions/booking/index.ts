@@ -15,7 +15,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 // ---- Config ----
 const ALLOWED_DOMAIN = "@lumut.tvetmara.edu.my"; // guard email institut
 const DEFAULT_MIN_PASS = 6;
-const ADMIN_MIN_PASS = 8;
+const ADMIN_MIN_PASS = 5;
 const IMPORT_MAX_ROWS = 500; // had pelajar setiap panggilan adminImportStudents
 
 const supabase = createClient(
