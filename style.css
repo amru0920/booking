@@ -560,6 +560,14 @@ input[type="date"].form-input { -webkit-appearance: none; appearance: none; }
 .adm-logout { border:none; border-radius:8px; padding:7px 11px; background:rgba(255,255,255,.12); color:#fff; font:600 12px var(--font-body,'Inter',sans-serif); cursor:pointer; white-space:nowrap; }
 .adm-logout:hover { background:rgba(255,255,255,.22); }
 .imp-actions { margin-bottom:12px; }
+@media (max-width:420px) { .adm-maintabs { gap:2px; overflow-x:auto; } .adm-maintab { padding:8px 4px; font-size:12px; } }
+
+/* Senarai admin */
+.adm-user { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:12px 0; border-top:1px solid var(--border,#E2E5EF); }
+.adm-user-main { flex:1 1 180px; min-width:0; overflow-wrap:anywhere; font-size:14px; }
+.adm-user-main .adm-muted { margin-top:3px; }
+.adm-user-actions { display:flex; gap:6px; }
+.adm-user-reset { flex:1 0 100%; padding:14px; background:var(--bg,#F5F6FA); border-radius:10px; }
 
 /* Amaran selepas eksport */
 .exp-list { margin:6px 0 0; padding-left:18px; max-height:220px; overflow:auto; font-weight:400; }

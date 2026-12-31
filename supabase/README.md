@@ -9,7 +9,9 @@ supabase/
 │       ├── index.ts     ← Edge Function (API utama)
 │       └── deno.json
 └── migrations/
-    └── 20260614120000_init.sql   ← Schema database
+    ├── 20260614120000_init.sql   ← Schema database
+    ├── 20261124120000_handball_court2.sql
+    └── 20261231120000_admins.sql ← Jadual admin tambahan
 .vscode/
 └── settings.json        ← Scope Deno ke folder function je (hilangkan merah)
 ```
@@ -20,6 +22,7 @@ supabase/
 
 **Cara A (dashboard, paling senang):**
 Buka `migrations/20260614120000_init.sql` → copy semua → Supabase Dashboard → SQL Editor → Run.
+Ulang untuk fail migration lain ikut turutan tarikh.
 
 **Cara B (CLI):**
 ```bash
@@ -53,6 +56,9 @@ ADMIN_PASS = <password kuat — JANGAN guna 12345>
 ```
 
 `SUPABASE_URL` & `SUPABASE_SERVICE_ROLE_KEY` automatik ada, tak payah set.
+
+Ini admin utama; kata laluannya hanya boleh ditukar di sini. Admin lain ditambah, direset dan
+dibuang dari panel admin → tab **Admin** (disimpan dalam jadual `admins`).
 
 ---
 

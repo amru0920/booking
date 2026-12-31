@@ -21,7 +21,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/svg+xml" href="app-icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=12">
+  <link rel="stylesheet" href="style.css?v=13">
       <style>
     :root {
       --navy:   #1A2B6D;
@@ -341,7 +341,7 @@
           <input class="form-input" type="password" id="inAdminPass" placeholder="Admin password">
         </div>
         <button class="btn btn-primary" onclick="doAdminLogin()" data-i18n="btnAdminLogin">Log in</button>
-        <div style="margin-top:10px;"><button class="btn-link" onclick="hideAdminLogin()" data-i18n="btnBack">← Back</button></div>
+        <div style="margin-top:10px;display:flex;justify-content:space-between;"><button class="btn-link" onclick="hideAdminLogin()" data-i18n="btnBack">← Back</button><button class="btn-link" onclick="forgotAdminPassword()" data-i18n="btnForgot">Forgot password?</button></div>
       </div>
 
       <!-- Tagline -->
@@ -486,6 +486,7 @@
         <button class="adm-maintab" role="tab" id="admTab-register" aria-controls="admPanel-register" aria-selected="false" data-tab="register" onclick="setAdminTab('register')" data-i18n="tabRegister">Register</button>
         <button class="adm-maintab" role="tab" id="admTab-excel" aria-controls="admPanel-excel" aria-selected="false" data-tab="excel" onclick="setAdminTab('excel')" data-i18n="tabExcel">Excel</button>
         <button class="adm-maintab" role="tab" id="admTab-password" aria-controls="admPanel-password" aria-selected="false" data-tab="password" onclick="setAdminTab('password')" data-i18n="tabPassword">Password</button>
+        <button class="adm-maintab" role="tab" id="admTab-admins" aria-controls="admPanel-admins" aria-selected="false" data-tab="admins" onclick="setAdminTab('admins')" data-i18n="tabAdmins">Admin</button>
       </div>
       <div class="adm-panel" id="admPanel-bookings" role="tabpanel" aria-labelledby="admTab-bookings">
       <div class="stat-grid">
@@ -565,6 +566,35 @@
         <button class="btn btn-secondary" onclick="adminResetPassword(document.getElementById('inResetEmail').value.trim())" data-i18n="btnReset">Reset Password</button>
       </div>
       </div>
+      <div class="adm-panel adm-narrow" id="admPanel-admins" role="tabpanel" aria-labelledby="admTab-admins" hidden>
+      <div class="card">
+        <div class="adm-head">
+          <div class="card-title" data-i18n="adminListTitle">Admin list</div>
+          <button class="btn-outline-sm" onclick="loadAdminList()" data-i18n="btnRefresh">↻ Refresh</button>
+        </div>
+        <div class="card-sub" data-i18n="adminListSub">Everyone who can open this panel.</div>
+        <div id="adminListAlert" role="status"></div>
+        <div id="adminList"></div>
+      </div>
+      <div class="card">
+        <div class="card-title" style="margin-bottom:10px;" data-i18n="addAdminTitle">Add admin</div>
+        <div class="card-sub" data-i18n="addAdminSub">The new admin gets full access to this panel.</div>
+        <div id="addAdminAlert" role="status"></div>
+        <div class="form-group">
+          <label class="form-label" for="inNewAdminUser" data-i18n="lblAdminUser">Username</label>
+          <input class="form-input" type="text" id="inNewAdminUser" data-i18n-ph="phNewAdminUser" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="30">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="inNewAdminPass" data-i18n="lblAdminPass">Admin password</label>
+          <input class="form-input" type="password" id="inNewAdminPass" data-i18n-ph="phNewAdminPass" autocomplete="new-password">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="inNewAdminPass2" data-i18n="lblConfirmPass">Confirm password</label>
+          <input class="form-input" type="password" id="inNewAdminPass2" data-i18n-ph="phConfirmPass" autocomplete="new-password">
+        </div>
+        <button class="btn btn-primary" onclick="adminAddAdmin(this)" data-i18n="btnAddAdmin">Add admin</button>
+      </div>
+      </div>
     </div>
   </section>
 
@@ -595,6 +625,6 @@
     <div id="modalActions" class="modal-actions"></div>
   </div>
 </div>
-<script src="app.js?v=12"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>

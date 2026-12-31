@@ -5,7 +5,8 @@
 //  pass { action, ...data }.
 //
 //  Deploy:  supabase functions deploy booking --no-verify-jwt
-//  Secrets: ADMIN_USER, ADMIN_PASS  (set di dashboard)
+//  Secrets: ADMIN_USER, ADMIN_PASS  (admin utama, set di dashboard)
+//           Admin lain diurus di Panel Admin → tab Admin (jadual admins).
 //           SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY auto-ada.
 // ============================================================
 
@@ -14,6 +15,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 // ---- Config ----
 const ALLOWED_DOMAIN = "@lumut.tvetmara.edu.my"; // guard email institut
 const DEFAULT_MIN_PASS = 6;
+const ADMIN_MIN_PASS = 8;
 const IMPORT_MAX_ROWS = 500; // had pelajar setiap panggilan adminImportStudents
 
 const supabase = createClient(
@@ -59,6 +61,20 @@ async function verifyPassword(password: string, stored: string): Promise<boolean
 }
 
 const cleanEmail = (s: string) => (s || "").trim().toLowerCase();
+const cleanUsername = (s: unknown) => String(s ?? "").trim().toLowerCase();
+
+// Admin utama = secrets ADMIN_USER/ADMIN_PASS. Admin tambahan = jadual admins.
+async function isAdmin(body: { adminUser?: unknown; adminPass?: unknown }): Promise<boolean> {
+  const { adminUser, adminPass } = body;
+  if (typeof adminUser !== "string" || typeof adminPass !== "string" || !adminUser || !adminPass)
+    return false;
+  if (adminUser === Deno.env.get("ADMIN_USER") && adminPass === Deno.env.get("ADMIN_PASS"))
+    return true;
+
+  const { data } = await supabase
+    .from("admins").select("password_hash").eq("username", cleanUsername(adminUser)).maybeSingle();
+  return !!data && await verifyPassword(adminPass, data.password_hash);
+}
 
 // ============================================================
 //  PERATURAN TEMPAHAN ADIL
@@ -333,8 +349,7 @@ Deno.serve(async (req) => {
       // adminBookings — semua tempahan (untuk dashboard admin)
       // --------------------------------------------------
       case "adminBookings": {
-        if (body.adminUser !== Deno.env.get("ADMIN_USER") ||
-            body.adminPass !== Deno.env.get("ADMIN_PASS"))
+        if (!(await isAdmin(body)))
           return json({ success: false, error: "Akses admin ditolak." }, 403);
 
         const { data } = await supabase
@@ -349,8 +364,7 @@ Deno.serve(async (req) => {
       // adminCancel — admin batalkan tempahan pelajar
       // --------------------------------------------------
       case "adminCancel": {
-        if (body.adminUser !== Deno.env.get("ADMIN_USER") ||
-            body.adminPass !== Deno.env.get("ADMIN_PASS"))
+        if (!(await isAdmin(body)))
           return json({ success: false, error: "Akses admin ditolak." }, 403);
 
         const { data } = await supabase
@@ -369,8 +383,7 @@ Deno.serve(async (req) => {
       // adminAddStudent — daftar email pelajar baru (allowlist)
       // --------------------------------------------------
       case "adminAddStudent": {
-        if (body.adminUser !== Deno.env.get("ADMIN_USER") ||
-            body.adminPass !== Deno.env.get("ADMIN_PASS"))
+        if (!(await isAdmin(body)))
           return json({ success: false, error: "Akses admin ditolak." }, 403);
 
         const email = cleanEmail(body.email);
@@ -399,13 +412,95 @@ Deno.serve(async (req) => {
       }
 
       // --------------------------------------------------
+      // adminAddAdmin — daftar admin baru (username + password)
+      // --------------------------------------------------
+      case "adminAddAdmin": {
+        if (!(await isAdmin(body)))
+          return json({ success: false, error: "Akses admin ditolak." }, 403);
+
+        const username = cleanUsername(body.username);
+        if (!/^[a-z0-9._-]{3,30}$/.test(username))
+          return json({ success: false, code: "BAD_USERNAME", error: "Nama pengguna mesti 3–30 aksara: huruf, nombor, titik, - atau _ sahaja." });
+        if (typeof body.password !== "string" || body.password.length < ADMIN_MIN_PASS)
+          return json({ success: false, code: "SHORT_PASS", error: `Kata laluan admin minimum ${ADMIN_MIN_PASS} aksara.` });
+
+        const taken = { success: false, code: "USERNAME_TAKEN", error: "Nama pengguna ini sudah digunakan." };
+        if (username === cleanUsername(Deno.env.get("ADMIN_USER"))) return json(taken);
+
+        const { error } = await supabase.from("admins").insert({
+          username,
+          password_hash: await hashPassword(body.password),
+          created_by: cleanUsername(body.adminUser),
+        });
+        if (error) {
+          if (error.code === "23505") return json(taken);
+          return json({ success: false, error: "Gagal daftar admin." });
+        }
+        return json({ success: true, username });
+      }
+
+      // --------------------------------------------------
+      // adminListAdmins — senarai admin (tanpa password_hash)
+      // --------------------------------------------------
+      case "adminListAdmins": {
+        if (!(await isAdmin(body)))
+          return json({ success: false, error: "Akses admin ditolak." }, 403);
+
+        const { data, error } = await supabase
+          .from("admins").select("username, created_by, created_at").order("username");
+        if (error) return json({ success: false, error: "Gagal ambil senarai admin." });
+
+        const main = cleanUsername(Deno.env.get("ADMIN_USER"));
+        return json({
+          success: true,
+          me: cleanUsername(body.adminUser),
+          admins: [...(main ? [{ username: main, main: true }] : []), ...data],
+        });
+      }
+
+      // --------------------------------------------------
+      // adminResetAdmin — tetapkan kata laluan baru untuk admin tambahan.
+      // Admin utama tiada dalam jadual; kata laluannya ditukar di secrets.
+      // --------------------------------------------------
+      case "adminResetAdmin": {
+        if (!(await isAdmin(body)))
+          return json({ success: false, error: "Akses admin ditolak." }, 403);
+        if (typeof body.password !== "string" || body.password.length < ADMIN_MIN_PASS)
+          return json({ success: false, code: "SHORT_PASS", error: `Kata laluan admin minimum ${ADMIN_MIN_PASS} aksara.` });
+
+        const { data, error } = await supabase
+          .from("admins").update({ password_hash: await hashPassword(body.password) })
+          .eq("username", cleanUsername(body.username)).select("username");
+        if (error) return json({ success: false, error: "Gagal reset kata laluan admin." });
+        if (!data.length) return json({ success: false, code: "ADMIN_NOT_FOUND", error: "Admin tidak dijumpai." });
+        return json({ success: true });
+      }
+
+      // --------------------------------------------------
+      // adminRemoveAdmin — buang admin tambahan (bukan diri sendiri)
+      // --------------------------------------------------
+      case "adminRemoveAdmin": {
+        if (!(await isAdmin(body)))
+          return json({ success: false, error: "Akses admin ditolak." }, 403);
+
+        const username = cleanUsername(body.username);
+        if (username === cleanUsername(body.adminUser))
+          return json({ success: false, error: "Anda tidak boleh buang akaun sendiri." });
+
+        const { data, error } = await supabase
+          .from("admins").delete().eq("username", username).select("username");
+        if (error) return json({ success: false, error: "Gagal buang admin." });
+        if (!data.length) return json({ success: false, code: "ADMIN_NOT_FOUND", error: "Admin tidak dijumpai." });
+        return json({ success: true });
+      }
+
+      // --------------------------------------------------
       // adminImportStudents — daftar ramai pelajar sekali gus (dari Excel)
       // body.students = [{ email, nama }]. Email sedia ada DILANGKAU,
       // jadi nama & password pelajar lama tak berubah.
       // --------------------------------------------------
       case "adminImportStudents": {
-        if (body.adminUser !== Deno.env.get("ADMIN_USER") ||
-            body.adminPass !== Deno.env.get("ADMIN_PASS"))
+        if (!(await isAdmin(body)))
           return json({ success: false, error: "Akses admin ditolak." }, 403);
 
         const input = body.students;
@@ -441,8 +536,7 @@ Deno.serve(async (req) => {
       // Sengaja tak pulangkan ic & password_hash.
       // --------------------------------------------------
       case "adminExportStudents": {
-        if (body.adminUser !== Deno.env.get("ADMIN_USER") ||
-            body.adminPass !== Deno.env.get("ADMIN_PASS"))
+        if (!(await isAdmin(body)))
           return json({ success: false, error: "Akses admin ditolak." }, 403);
 
         // Supabase hadkan baris setiap query (biasanya 1000), jadi baca halaman demi halaman
@@ -462,8 +556,7 @@ Deno.serve(async (req) => {
       // adminReset — reset password student → NULL (first-login balik)
       // --------------------------------------------------
       case "adminReset": {
-        if (body.adminUser !== Deno.env.get("ADMIN_USER") ||
-            body.adminPass !== Deno.env.get("ADMIN_PASS"))
+        if (!(await isAdmin(body)))
           return json({ success: false, error: "Akses admin ditolak." }, 403);
 
         const email = cleanEmail(body.email);

@@ -77,6 +77,17 @@ const LANG = {
     btnAddStudent:'Register student', aEnterName:'Please enter the student\'s name.',
     aRegistering:'Registering...', studentAdded:'Student registered! They can now log in with their email to set a password.',
     addStudentFail:'Failed to register student.',
+    addAdminTitle:'Add admin', addAdminSub:'The new admin gets full access to this panel, including adding other admins. Give them the username and password yourself.',
+    phNewAdminUser:'e.g. ahmad', phNewAdminPass:'Minimum 8 characters', btnAddAdmin:'Add admin',
+    aAdminUserBad:'Username must be 3–30 characters: letters, numbers, dot, - or _ only.',
+    aAdminPassMin:'Admin password must be at least 8 characters.', aAdminTaken:'This username is already in use.',
+    adminAdded:'Admin <strong>{u}</strong> added. They can log in now.', addAdminFail:'Failed to add admin.',
+    tabAdmins:'Admin', adminListTitle:'Admin list', adminListSub:'Everyone who can open this panel. If an admin forgets their password, reset it here and give them the new one.',
+    admMain:'Main', admYou:'You', admMainNote:'Password is changed in Supabase secrets', admAddedBy:'Added by {u}',
+    btnResetShort:'Reset password', btnRemove:'Remove', btnSavePass:'Save new password',
+    admResetFor:'New password for {u}', admResetDone:'Password for <strong>{u}</strong> changed. Give them the new password.',
+    admRemoveConfirm:'Remove admin "{u}"? They will no longer be able to open this panel.', admRemoved:'Admin <strong>{u}</strong> removed.',
+    aAdminNotFound:'This admin no longer exists. Refresh the list.', admActionFail:'Could not complete this. Try again.',
     importTitle:'Import students from Excel',
     importSub:'Add many students at once. The file needs an "email" column and a "nama" (name) column. Students already registered are skipped and keep their password.',
     lblImportFile:'Excel file (.xlsx, .xls or .csv)', btnTemplate:'Download template',
@@ -167,6 +178,17 @@ const LANG = {
     btnAddStudent:'Daftar pelajar', aEnterName:'Sila masukkan nama pelajar.',
     aRegistering:'Mendaftar...', studentAdded:'Pelajar berjaya didaftar! Mereka boleh log masuk dengan email untuk tetapkan kata laluan.',
     addStudentFail:'Gagal mendaftar pelajar.',
+    addAdminTitle:'Tambah admin', addAdminSub:'Admin baru dapat akses penuh ke panel ini, termasuk menambah admin lain. Beritahu mereka sendiri nama pengguna dan kata laluan ini.',
+    phNewAdminUser:'cth: ahmad', phNewAdminPass:'Minimum 8 aksara', btnAddAdmin:'Tambah admin',
+    aAdminUserBad:'Nama pengguna mesti 3–30 aksara: huruf, nombor, titik, - atau _ sahaja.',
+    aAdminPassMin:'Kata laluan admin minimum 8 aksara.', aAdminTaken:'Nama pengguna ini sudah digunakan.',
+    adminAdded:'Admin <strong>{u}</strong> berjaya ditambah. Mereka boleh log masuk sekarang.', addAdminFail:'Gagal menambah admin.',
+    tabAdmins:'Admin', adminListTitle:'Senarai admin', adminListSub:'Semua yang boleh buka panel ini. Kalau admin terlupa kata laluan, reset di sini dan beritahu mereka kata laluan baru.',
+    admMain:'Utama', admYou:'Anda', admMainNote:'Kata laluan ditukar di secrets Supabase', admAddedBy:'Ditambah oleh {u}',
+    btnResetShort:'Reset kata laluan', btnRemove:'Buang', btnSavePass:'Simpan kata laluan baru',
+    admResetFor:'Kata laluan baru untuk {u}', admResetDone:'Kata laluan <strong>{u}</strong> sudah ditukar. Beritahu mereka kata laluan baru ini.',
+    admRemoveConfirm:'Buang admin "{u}"? Mereka tidak lagi boleh buka panel ini.', admRemoved:'Admin <strong>{u}</strong> sudah dibuang.',
+    aAdminNotFound:'Admin ini sudah tiada. Muat semula senarai.', admActionFail:'Tidak berjaya. Cuba lagi.',
     importTitle:'Import pelajar dari Excel',
     importSub:'Tambah ramai pelajar sekali gus. Fail perlu ada lajur "email" dan "nama". Pelajar yang sudah berdaftar akan dilangkau dan kata laluan mereka kekal.',
     lblImportFile:'Fail Excel (.xlsx, .xls atau .csv)', btnTemplate:'Muat turun templat',
@@ -252,7 +274,7 @@ function applyLang() {
       document.getElementById('scheduleCard').style.display !== 'none') loadSchedule();
   if (currentStudentTab === 'history' && document.getElementById('historyCard') &&
       document.getElementById('historyCard').style.display !== 'none') renderStudentHistory();
-  if (isAdmin) { renderAdminRecent(); renderImportPreview(); }
+  if (isAdmin) { renderAdminRecent(); renderImportPreview(); renderAdminList(); }
   if (currentEmail) renderReminder();
 }
 
@@ -517,6 +539,13 @@ function contactAdminWhatsApp() {
 }
 
 /* ───────── [AUTH] admin ───────── */
+function forgotAdminPassword() {
+  const u = document.getElementById('inAdminUser').value.trim() || '-';
+  const msg = lang==='en'
+    ? `Hi, I forgot my admin password for the court booking system.\nUsername: ${u}\nPlease reset it. Thank you.`
+    : `Assalamualaikum, saya lupa kata laluan admin sistem tempahan court.\nNama pengguna: ${u}\nMohon reset. Terima kasih.`;
+  window.open(`https://wa.me/${ADMIN_WA}?text=${encodeURIComponent(msg)}`, '_blank');
+}
 let _adminTap=0,_adminTapTimer=null;
 function adminTapCount() {
   _adminTap++; clearTimeout(_adminTapTimer);
@@ -557,6 +586,10 @@ function doLogout() {
   const rb=document.getElementById('reminderBanner'); if(rb) rb.innerHTML='';
   document.getElementById('userChip').style.display='none';
   clearAlert('importAlert'); clearAlert('exportAlert'); clearImport();
+  clearAlert('addAdminAlert'); clearAlert('adminListAlert'); clearAdminForm();
+  adminList=null;adminMe='';adminResetUser=null; renderAdminList();
+  ['inAdminUser','inAdminPass'].forEach(id => { document.getElementById(id).value=''; });
+  clearAlert('adminLoginAlert');
   resetLoginForm(); hideAdminLogin(); showScreen('screenLogin');
 }
 
@@ -891,7 +924,7 @@ function getAdminList() {
   return list;
 }
 
-/* Tab utama panel admin: bookings | register | excel | password */
+/* Tab utama panel admin: bookings | register | excel | password | admins */
 function setAdminTab(tab) {
   document.querySelectorAll('.adm-maintab').forEach(b => {
     const on = b.dataset.tab === tab;
@@ -900,6 +933,7 @@ function setAdminTab(tab) {
   });
   document.querySelectorAll('.adm-panel').forEach(p => { p.hidden = p.id !== 'admPanel-' + tab; });
   window.scrollTo(0, 0);
+  if (tab === 'admins') { renderAdminList(); loadAdminList(); }
 }
 
 function setAdminView(v) {
@@ -1066,6 +1100,119 @@ async function adminAddStudent() {
       showAlert('addStudentAlert', data.error || t('addStudentFail'));
     }
   } catch(e) { showAlert('addStudentAlert', t('aServerFail')); }
+}
+
+/* Peraturan nama pengguna & panjang kata laluan mesti sama dengan backend (adminAddAdmin, adminResetAdmin) */
+const ADMIN_ERR = { BAD_USERNAME: 'aAdminUserBad', SHORT_PASS: 'aAdminPassMin', USERNAME_TAKEN: 'aAdminTaken', ADMIN_NOT_FOUND: 'aAdminNotFound' };
+const adminErr = (data, fallback) => ADMIN_ERR[data.code] ? t(ADMIN_ERR[data.code]) : esc(data.error || t(fallback));
+const adminCreds = () => ({ adminUser: document.getElementById('inAdminUser').value.trim(), adminPass: document.getElementById('inAdminPass').value });
+function clearAdminForm() {
+  ['inNewAdminUser', 'inNewAdminPass', 'inNewAdminPass2'].forEach(id => { document.getElementById(id).value = ''; });
+}
+async function adminAddAdmin(btn) {
+  const username = document.getElementById('inNewAdminUser').value.trim().toLowerCase();
+  const password = document.getElementById('inNewAdminPass').value;
+  const warn = key => showAlert('addAdminAlert', t(key), 'warning');
+  if (!/^[a-z0-9._-]{3,30}$/.test(username)) return warn('aAdminUserBad');
+  if (password.length < 8) return warn('aAdminPassMin');
+  if (password !== document.getElementById('inNewAdminPass2').value) return warn('aPassMismatch');
+
+  btn.disabled = true;
+  showAlert('addAdminAlert', t('aRegistering'), 'info', true);
+  try {
+    const data = await callApi({ action: 'adminAddAdmin', ...adminCreds(), username, password });
+    if (data.success) {
+      showAlert('addAdminAlert', t('adminAdded').replace('{u}', esc(data.username)), 'success', true);
+      clearAdminForm();
+      loadAdminList();
+    } else showAlert('addAdminAlert', adminErr(data, 'addAdminFail'));
+  } catch (e) { showAlert('addAdminAlert', t('aServerFail')); }
+  finally { btn.disabled = false; }
+}
+
+/* Senarai admin: reset kata laluan & buang */
+let adminList = null, adminMe = '', adminResetUser = null;   // adminResetUser = baris yang borang resetnya terbuka
+
+async function loadAdminList() {
+  try {
+    const data = await callApi({ action: 'adminListAdmins', ...adminCreds() });
+    if (!isAdmin) return;   // sudah log keluar sementara menunggu
+    if (!data.success) { showAlert('adminListAlert', adminErr(data, 'loadFail'), 'danger', true); return; }
+    adminList = data.admins; adminMe = data.me;
+    renderAdminList();
+  } catch (e) { showAlert('adminListAlert', t('aServerFail')); }
+}
+
+function renderAdminList() {
+  const el = document.getElementById('adminList');
+  if (!adminList) { el.innerHTML = `<p class="adm-muted">${t('loading')}</p>`; return; }
+  el.innerHTML = adminList.map(a => {
+    const name = esc(a.username), me = a.username === adminMe;
+    const added = a.created_at ? new Date(a.created_at).toLocaleDateString('en-GB') : '';
+    const note = a.main ? t('admMainNote') : [a.created_by ? t('admAddedBy').replace('{u}', esc(a.created_by)) : '', added].filter(Boolean).join(' · ');
+    return `<div class="adm-user" data-user="${name}">
+      <div class="adm-user-main">
+        <strong>${name}</strong>
+        ${a.main ? `<span class="adm-prog">${t('admMain')}</span>` : ''}${me ? ` <span class="badge badge-active">${t('admYou')}</span>` : ''}
+        <div class="adm-muted">${note}</div>
+      </div>
+      ${a.main ? '' : `<div class="adm-user-actions">
+        <button class="btn-outline-sm" onclick="toggleAdminReset(this)" aria-expanded="${adminResetUser === a.username}">${t('btnResetShort')}</button>
+        ${me ? '' : `<button class="btn-danger-sm" onclick="adminRemoveAdmin(this)">${t('btnRemove')}</button>`}
+      </div>`}
+      ${adminResetUser === a.username ? `<div class="adm-user-reset">
+        <div class="form-group">
+          <label class="form-label" for="inResetAdminPass">${t('admResetFor').replace('{u}', name)}</label>
+          <input class="form-input" type="password" id="inResetAdminPass" placeholder="${t('phNewAdminPass')}" autocomplete="new-password">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="inResetAdminPass2">${t('lblConfirmPass')}</label>
+          <input class="form-input" type="password" id="inResetAdminPass2" placeholder="${t('phConfirmPass')}" autocomplete="new-password">
+        </div>
+        <button class="btn btn-primary" onclick="adminSaveReset(this)">${t('btnSavePass')}</button>
+      </div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+const adminRowUser = btn => btn.closest('.adm-user').dataset.user;
+function toggleAdminReset(btn) {
+  const user = adminRowUser(btn);
+  adminResetUser = adminResetUser === user ? null : user;
+  clearAlert('adminListAlert');
+  renderAdminList();
+  document.getElementById('inResetAdminPass')?.focus();
+}
+
+async function adminSaveReset(btn) {
+  const username = adminRowUser(btn), password = document.getElementById('inResetAdminPass').value;
+  if (password.length < 8) return showAlert('adminListAlert', t('aAdminPassMin'), 'warning');
+  if (password !== document.getElementById('inResetAdminPass2').value) return showAlert('adminListAlert', t('aPassMismatch'), 'warning');
+  btn.disabled = true;
+  try {
+    const data = await callApi({ action: 'adminResetAdmin', ...adminCreds(), username, password });
+    if (!data.success) { showAlert('adminListAlert', adminErr(data, 'admActionFail')); return; }
+    // Tukar kata laluan sendiri: sesi ini guna nilai dalam borang login, jadi kemas kini sekali
+    if (username === adminMe) document.getElementById('inAdminPass').value = password;
+    adminResetUser = null;
+    renderAdminList();
+    showAlert('adminListAlert', t('admResetDone').replace('{u}', esc(username)), 'success', true);
+  } catch (e) { showAlert('adminListAlert', t('aServerFail')); }
+  finally { btn.disabled = false; }
+}
+
+async function adminRemoveAdmin(btn) {
+  const username = adminRowUser(btn);
+  if (!confirm(t('admRemoveConfirm').replace('{u}', username))) return;
+  btn.disabled = true;
+  try {
+    const data = await callApi({ action: 'adminRemoveAdmin', ...adminCreds(), username });
+    if (!data.success) { showAlert('adminListAlert', adminErr(data, 'admActionFail')); return; }
+    if (adminResetUser === username) adminResetUser = null;
+    showAlert('adminListAlert', t('admRemoved').replace('{u}', esc(username)), 'success');
+    await loadAdminList();
+  } catch (e) { showAlert('adminListAlert', t('aServerFail')); }
+  finally { btn.disabled = false; }
 }
 
 /* ───────── [ADMIN] IMPORT PELAJAR DARI EXCEL ─────────
